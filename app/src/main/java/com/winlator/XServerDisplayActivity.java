@@ -276,10 +276,11 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 if (win32AppWorkarounds != null) win32AppWorkarounds.applyWindowWorkarounds(window);
                 changeFrameRatingVisibility(window, true);
 
-                // Wolf RPG games: switch to full screen (F4) once, so the Windows title bar goes away.
-                if (!autoF4Started && getIntent().getBooleanExtra("auto_fullscreen_f4", false) && window.isApplicationWindow()) {
+                // Switch the game to full screen once (its own key), so the Windows title bar goes away.
+                String fullscreenKey = getIntent().getStringExtra("auto_fullscreen_key");
+                if (!autoF4Started && fullscreenKey != null && window.isApplicationWindow()) {
                     autoF4Started = true;
-                    startAutoFullscreenF4();
+                    startAutoFullscreenF4(fullscreenKey);
                 }
             }
 
@@ -294,6 +295,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         Executors.newSingleThreadExecutor().execute(() -> {
             if (!isGenerateWineprefix()) {
                 setupWineSystemFiles();
+                applyWindowFrameMetrics(getIntent().getBooleanExtra("thin_frame", false));
                 extractGraphicsDriverFiles();
                 changeWineAudioDriver();
             }
@@ -520,6 +522,27 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         if (containerDataChanged) container.saveData();
     }
 
+    // ---- Wolf RPG: thin window frame ------------------------------------------
+
+    /**
+     * Wine draws the title bar and border of a game window itself, and its size comes from the registry key
+     * Control Panel\Desktop\WindowMetrics. With thin = true the caption height and border width are set to 0,
+     * so the frame shrinks to a thin line; thin = false removes those values again (Wine then uses its normal
+     * sizes), so other games are not affected. Must run before Wine starts.
+     */
+    private void applyWindowFrameMetrics(boolean thin) {
+        String key = "Control Panel\\Desktop\\WindowMetrics";
+        String[] names = {"CaptionHeight", "SmCaptionHeight", "CaptionWidth", "SmCaptionWidth", "BorderWidth", "PaddedBorderWidth"};
+        File userRegFile = new File(rootFS.getRootDir(), RootFS.WINEPREFIX+"/user.reg");
+        try (WineRegistryEditor registryEditor = new WineRegistryEditor(userRegFile)) {
+            for (String name : names) {
+                if (thin) registryEditor.setStringValue(key, name, "0");
+                else registryEditor.removeValue(key, name);
+            }
+        }
+        AnyPlayLog.write("Window frame: " + (thin ? "thin (caption/border = 0)" : "normal"));
+    }
+
     // ---- Wolf RPG: automatic F4 (full screen) ---------------------------------
 
     private boolean autoF4Started = false;
@@ -527,12 +550,12 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     private boolean gameFrameShown = false;
 
     /**
-     * Waits for the game window, then presses F4 once (the game's own "Change Display" key). If the window
+     * Waits for the game window, then presses its full screen key once (F4 for Wolf RPG, Alt+Enter otherwise). If the window
      * did not change after 4 seconds (the game was not ready yet and ignored the key) it tries again, at most
      * 3 times. It never presses F4 when the window already fills the screen, so a game that remembers full
      * screen is not switched back to a window.
      */
-    private void startAutoFullscreenF4() {
+    private void startAutoFullscreenF4(final String key) {
         final Handler handler = new Handler(Looper.getMainLooper());
         final int[] state = {0, 0, 0, 0, 0, 0}; // ticks, presses, x, y, width, height (before the last press)
         handler.postDelayed(new Runnable() {
@@ -542,23 +565,49 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 Window game = findGameWindow();
                 if (game == null) {
                     if (++state[0] < 30) handler.postDelayed(this, 2000); // keep waiting for the window
+                    else AnyPlayLog.write("Auto fullscreen: no game window found");
                     return;
                 }
-                if (game.getWidth() >= xServer.screenInfo.width && game.getHeight() >= xServer.screenInfo.height) return; // already full screen
+                if (game.getWidth() >= xServer.screenInfo.width && game.getHeight() >= xServer.screenInfo.height) {
+                    AnyPlayLog.write("Auto fullscreen: window already fills the screen (" + game.getWidth() + "x" + game.getHeight() + ")");
+                    return; // already full screen
+                }
                 if (state[1] > 0 && (game.getX() != state[2] || game.getY() != state[3]
-                        || game.getWidth() != state[4] || game.getHeight() != state[5])) return; // the last F4 worked
-                if (state[1] >= 3) return;
+                        || game.getWidth() != state[4] || game.getHeight() != state[5])) {
+                    AnyPlayLog.write("Auto fullscreen: worked, window is now " + game.getWidth() + "x" + game.getHeight()
+                            + " at " + game.getX() + "," + game.getY());
+                    return; // the last F4 worked
+                }
+                if (state[1] >= 3) {
+                    AnyPlayLog.write("Auto fullscreen: window did not change after 3 tries (" + game.getWidth() + "x" + game.getHeight() + ")");
+                    return;
+                }
+                AnyPlayLog.write("Auto fullscreen: " + key + " press " + (state[1] + 1) + ", window " + game.getName() + " "
+                        + game.getWidth() + "x" + game.getHeight() + " at " + game.getX() + "," + game.getY());
 
                 state[1]++;
                 state[2] = game.getX();
                 state[3] = game.getY();
                 state[4] = game.getWidth();
                 state[5] = game.getHeight();
-                xServer.injectKeyPress(XKeycode.KEY_F4);
-                handler.postDelayed(() -> xServer.injectKeyRelease(XKeycode.KEY_F4), 120);
+                pressFullscreenKey(handler, key);
                 handler.postDelayed(this, 4000);
             }
         }, 8000);
+    }
+
+    /** Presses the game's full screen key: "F4" (Wolf RPG) or "ALT_ENTER" (Alt+Enter, Unity and most other games). */
+    private void pressFullscreenKey(Handler handler, String key) {
+        if (key.equals("ALT_ENTER")) {
+            xServer.injectKeyPress(XKeycode.KEY_ALT_L);
+            handler.postDelayed(() -> xServer.injectKeyPress(XKeycode.KEY_ENTER), 80);
+            handler.postDelayed(() -> xServer.injectKeyRelease(XKeycode.KEY_ENTER), 200);
+            handler.postDelayed(() -> xServer.injectKeyRelease(XKeycode.KEY_ALT_L), 280);
+        }
+        else {
+            xServer.injectKeyPress(XKeycode.KEY_F4);
+            handler.postDelayed(() -> xServer.injectKeyRelease(XKeycode.KEY_F4), 120);
+        }
     }
 
     /** The biggest visible application window that is not the Wine desktop. */
