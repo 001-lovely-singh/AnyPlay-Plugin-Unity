@@ -253,10 +253,14 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             public void onUpdateWindowContent(Window window) {
                 if (window.id == frameRatingWindowId) frameRating.update();
 
-                // Game started by AnyPlay: the loading screen stays until the game draws its first frame.
-                if (!gameFrameShown && waitForGameFrame && window.isApplicationWindow()) {
-                    gameFrameShown = true;
-                    preloaderDialog.closeOnUiThread();
+                if (isGameDrawWindow(window)) {
+                    gameDrawCount.incrementAndGet();
+
+                    // Game started by AnyPlay: the loading screen stays until the game draws its first frame.
+                    if (!gameFrameShown && waitForGameFrame) {
+                        gameFrameShown = true;
+                        preloaderDialog.closeOnUiThread();
+                    }
                 }
             }
 
@@ -547,53 +551,79 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
     private boolean autoF4Started = false;
     private boolean waitForGameFrame = false;
+    private final java.util.concurrent.atomic.AtomicInteger gameDrawCount = new java.util.concurrent.atomic.AtomicInteger();
     private boolean gameFrameShown = false;
 
+    /** A window the game draws its frames into: its top-level window, or the surface window inside it. */
+    private boolean isGameDrawWindow(Window window) {
+        if (window.getWidth() < ScreenInfo.MIN_WIDTH || window.getHeight() < ScreenInfo.MIN_HEIGHT) return false;
+        if (window.isApplicationWindow() || window.isSurface()) return true;
+        Window parent = window.getParent();
+        return parent != null && parent.isApplicationWindow();
+    }
+
     /**
-     * Waits for the game window, then presses its full screen key once (F4 for Wolf RPG, Alt+Enter otherwise). If the window
-     * did not change after 4 seconds (the game was not ready yet and ignored the key) it tries again, at most
-     * 3 times. It never presses F4 when the window already fills the screen, so a game that remembers full
-     * screen is not switched back to a window.
+     * Presses the game's full screen key (F4 for Wolf RPG, Alt+Enter otherwise) once the game is READY for it.
+     * A game that is still loading ignores the key, or answers it late, so we do not press on a timer. Instead we
+     * count the frames the game draws and press only after it has drawn at least 6 frames per second for 3
+     * seconds in a row, which means its main loop is running. If the window did not change 5 seconds after a
+     * press, it waits for the game to draw steadily again and presses again, at most 3 times. It gives up after
+     * 5 minutes, and never presses when the window already fills the screen (so a game that starts in full
+     * screen is not switched back to a window).
      */
     private void startAutoFullscreenF4(final String key) {
         final Handler handler = new Handler(Looper.getMainLooper());
-        final int[] state = {0, 0, 0, 0, 0, 0}; // ticks, presses, x, y, width, height (before the last press)
+        // 0 = ticks (every 0.5 s), 1 = presses, 2 = steady ticks, 3 = last draw count, 4 = tick when we may look/press again
+        final int[] state = {0, 0, 0, gameDrawCount.get(), 0};
+        final int[] before = {0, 0, 0, 0}; // x, y, width, height before the last press
+
         handler.postDelayed(new Runnable() {
             @Override
             public void run() {
                 if (isFinishing() || isDestroyed()) return;
-                Window game = findGameWindow();
-                if (game == null) {
-                    if (++state[0] < 30) handler.postDelayed(this, 2000); // keep waiting for the window
-                    else AnyPlayLog.write("Auto fullscreen: no game window found");
-                    return;
-                }
-                if (game.getWidth() >= xServer.screenInfo.width && game.getHeight() >= xServer.screenInfo.height) {
-                    AnyPlayLog.write("Auto fullscreen: window already fills the screen (" + game.getWidth() + "x" + game.getHeight() + ")");
-                    return; // already full screen
-                }
-                if (state[1] > 0 && (game.getX() != state[2] || game.getY() != state[3]
-                        || game.getWidth() != state[4] || game.getHeight() != state[5])) {
-                    AnyPlayLog.write("Auto fullscreen: worked, window is now " + game.getWidth() + "x" + game.getHeight()
-                            + " at " + game.getX() + "," + game.getY());
-                    return; // the last F4 worked
-                }
-                if (state[1] >= 3) {
-                    AnyPlayLog.write("Auto fullscreen: window did not change after 3 tries (" + game.getWidth() + "x" + game.getHeight() + ")");
-                    return;
-                }
-                AnyPlayLog.write("Auto fullscreen: " + key + " press " + (state[1] + 1) + ", window " + game.getName() + " "
-                        + game.getWidth() + "x" + game.getHeight() + " at " + game.getX() + "," + game.getY());
+                state[0]++;
+                int draws = gameDrawCount.get();
+                state[2] = (draws - state[3] >= 3) ? state[2] + 1 : 0;
+                state[3] = draws;
 
-                state[1]++;
-                state[2] = game.getX();
-                state[3] = game.getY();
-                state[4] = game.getWidth();
-                state[5] = game.getHeight();
-                pressFullscreenKey(handler, key);
-                handler.postDelayed(this, 4000);
+                if (state[0] > 600) {
+                    AnyPlayLog.write("Auto fullscreen: gave up after 5 minutes");
+                    return;
+                }
+                if (state[0] >= state[4]) {
+                    Window game = findGameWindow();
+                    if (game != null) {
+                        if (game.getWidth() >= xServer.screenInfo.width && game.getHeight() >= xServer.screenInfo.height) {
+                            AnyPlayLog.write("Auto fullscreen: window fills the screen (" + game.getWidth() + "x" + game.getHeight() + ")");
+                            return;
+                        }
+                        if (state[1] > 0 && (game.getX() != before[0] || game.getY() != before[1]
+                                || game.getWidth() != before[2] || game.getHeight() != before[3])) {
+                            AnyPlayLog.write("Auto fullscreen: worked, window is now " + game.getWidth() + "x" + game.getHeight()
+                                    + " at " + game.getX() + "," + game.getY());
+                            return;
+                        }
+                        if (state[1] >= 3) {
+                            AnyPlayLog.write("Auto fullscreen: window did not change after 3 tries (" + game.getWidth() + "x" + game.getHeight() + ")");
+                            return;
+                        }
+                        if (state[2] >= 6) { // the game has been drawing steadily for 3 seconds
+                            state[1]++;
+                            before[0] = game.getX();
+                            before[1] = game.getY();
+                            before[2] = game.getWidth();
+                            before[3] = game.getHeight();
+                            AnyPlayLog.write("Auto fullscreen: " + key + " press " + state[1] + " after " + (state[0] / 2) + "s, window "
+                                    + game.getName() + " " + game.getWidth() + "x" + game.getHeight() + " at " + game.getX() + "," + game.getY());
+                            pressFullscreenKey(handler, key);
+                            state[2] = 0;
+                            state[4] = state[0] + 10; // look at the result after 5 seconds
+                        }
+                    }
+                }
+                handler.postDelayed(this, 500);
             }
-        }, 8000);
+        }, 500);
     }
 
     /** Presses the game's full screen key: "F4" (Wolf RPG) or "ALT_ENTER" (Alt+Enter, Unity and most other games). */
