@@ -239,6 +239,11 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
         preloaderDialog.show(R.string.starting_up);
 
+        // A game started by the AnyPlay app (exec_path): keep the loading screen until its first frame.
+        // Safety net: close it after 3 minutes anyway, so a game that never draws cannot trap the screen.
+        waitForGameFrame = getIntent().hasExtra("exec_path");
+        if (waitForGameFrame) new Handler(Looper.getMainLooper()).postDelayed(() -> preloaderDialog.close(), 180000);
+
         inputControlsManager = new InputControlsManager(this);
         xServer = new XServer(this, screenInfo);
         xServer.setWinHandler(winHandler);
@@ -247,13 +252,19 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             @Override
             public void onUpdateWindowContent(Window window) {
                 if (window.id == frameRatingWindowId) frameRating.update();
+
+                // Game started by AnyPlay: the loading screen stays until the game draws its first frame.
+                if (!gameFrameShown && waitForGameFrame && window.isApplicationWindow()) {
+                    gameFrameShown = true;
+                    preloaderDialog.closeOnUiThread();
+                }
             }
 
             @Override
             public void onMapWindow(Window window) {
                 if (!flags[0] && window.isRenderable() && !window.getClassName().isEmpty()) {
                     updateCursorVisibility();
-                    preloaderDialog.closeOnUiThread();
+                    if (!waitForGameFrame) preloaderDialog.closeOnUiThread();
                     flags[0] = true;
                 }
 
@@ -512,6 +523,8 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     // ---- Wolf RPG: automatic F4 (full screen) ---------------------------------
 
     private boolean autoF4Started = false;
+    private boolean waitForGameFrame = false;
+    private boolean gameFrameShown = false;
 
     /**
      * Waits for the game window, then presses F4 once (the game's own "Change Display" key). If the window
