@@ -141,7 +141,7 @@ public class LaunchActivity extends AppCompatActivity {
     /** All games: make the Windows title bar and border of the game window as thin as possible. */
     private boolean thinWindowFrame = true;
 
-    /** Debug only: values from Download/AnyPlayUnity/launch.cfg win over the defaults. Also asks Unity for its own log file. */
+    /** Debug only: values from AnyPlay/AnyPlayUnity/launch.cfg win over the defaults. Also asks Unity for its own log file. */
     private void applyTestConfig() {
         if (!AnyPlayLog.ENABLED) return;
         Properties cfg = AnyPlayLog.readConfig();
@@ -155,7 +155,7 @@ public class LaunchActivity extends AppCompatActivity {
         // launch.cfg: thin_frame=0 keeps the normal Windows title bar / border
         if ("0".equals(cfg.getProperty("thin_frame", "").trim())) thinWindowFrame = false;
         // Unity writes its own log into the game folder (G: is the game folder)
-        if (!gameArgs.contains("-logFile")) gameArgs = (gameArgs + " -logFile G:/AnyPlay-Player.log").trim();
+        if (!gameArgs.contains("-logFile")) gameArgs = (gameArgs + " -logFile F:/AnyPlay-Player.log").trim();
         AnyPlayLog.write("test config: args=" + gameArgs + " screen=" + screenSize + " box64=" + box64Preset + " dxvk=" + (dxvkVersion.isEmpty() ? "default" : dxvkVersion));
     }
 
@@ -270,7 +270,10 @@ public class LaunchActivity extends AppCompatActivity {
 
         // Mount the game's folder as drive G: so a game can run from any folder.
         File gameDir = (new File(gamePath)).getParentFile();
-        String drives = "G:" + gameDir.getPath() + Container.DEFAULT_DRIVES;
+        // F: = the plugin's own folder AnyPlay/AnyPlayUnity (the game's Player.log goes there, not into the game folder)
+        File pluginDir = AnyPlayLog.dir();
+        pluginDir.mkdirs();
+        String drives = "G:" + gameDir.getPath() + "F:" + pluginDir.getPath() + Container.DEFAULT_DRIVES;
 
         container.setScreenSize(screenSize);
         container.setBox64Preset(box64Preset);
