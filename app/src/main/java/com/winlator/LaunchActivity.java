@@ -22,6 +22,7 @@ import androidx.core.content.ContextCompat;
 
 import com.winlator.container.Container;
 import com.winlator.container.ContainerManager;
+import com.winlator.container.DXWrappers;
 import com.winlator.container.GraphicsDrivers;
 import com.winlator.core.AppUtils;
 import com.winlator.xenvironment.RootFSInstaller;
@@ -125,6 +126,13 @@ public class LaunchActivity extends AppCompatActivity {
     private String dxvkVersion = "";
 
     /**
+     * DirectDraw (ddraw) games: Wine's own ddraw draws with OpenGL, and this plugin has no OpenGL (no libEGL),
+     * so such a game closes right after it starts. cnc-ddraw draws through Direct3D 9 (DXVK, Vulkan) instead.
+     * launch.cfg: ddraw_wrapper=wined3d switches back to Wine's own ddraw.
+     */
+    private String ddrawWrapper = DXWrappers.CNC_DDRAW;
+
+    /**
      * Games open in a window with a Windows title bar. The plugin presses the game's own full screen key once
      * (F4 for Wolf RPG, Alt+Enter for everything else, e.g. Unity) to switch to full screen.
      */
@@ -141,6 +149,7 @@ public class LaunchActivity extends AppCompatActivity {
         if (cfg.getProperty("screen_size") != null && cfg.getProperty("screen_size").trim().matches("\\d{3,4}x\\d{3,4}")) screenSize = cfg.getProperty("screen_size").trim();
         if (cfg.getProperty("box64_preset") != null && !cfg.getProperty("box64_preset").trim().isEmpty()) box64Preset = cfg.getProperty("box64_preset").trim();
         if (cfg.getProperty("dxvk_version") != null) dxvkVersion = cfg.getProperty("dxvk_version").trim();
+        if (cfg.getProperty("ddraw_wrapper") != null) ddrawWrapper = cfg.getProperty("ddraw_wrapper").trim();
         // launch.cfg: auto_fullscreen=0 (or the old auto_f4=0) turns the automatic full screen key off
         if ("0".equals(cfg.getProperty("auto_fullscreen", "").trim()) || "0".equals(cfg.getProperty("auto_f4", "").trim())) autoFullscreen = false;
         // launch.cfg: thin_frame=0 keeps the normal Windows title bar / border
@@ -270,7 +279,7 @@ public class LaunchActivity extends AppCompatActivity {
         if (!wantedDriver.equals(container.getGraphicsDriver())) container.setGraphicsDriver(wantedDriver);
         container.setDrives(drives);
         // Empty = the app's default DXVK version; "1.10.3" can be tried through launch.cfg on weak GPUs.
-        container.setDXWrapperConfig(dxvkVersion.isEmpty() ? "" : "version=" + dxvkVersion);
+        container.setDXWrapperConfig((dxvkVersion.isEmpty() ? "" : "version=" + dxvkVersion + ",") + "ddrawWrapper=" + ddrawWrapper);
         container.saveData();
 
         if (AnyPlayLog.ENABLED) {
