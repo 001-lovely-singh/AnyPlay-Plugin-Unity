@@ -15,7 +15,8 @@ import java.io.PrintWriter;
 
 /**
  * Temporary debug log. Writes the plugin's own notes plus the Wine/Box64 output to
- *   /storage/emulated/0/Download/AnyPlayUnity/log.txt
+ *   /storage/emulated/0/AnyPlay/AnyPlayUnity/log.txt
+ * (next to the AnyPlay app's own AnyPlay/Saves folder, so everything is in one place)
  * (the file is overwritten on every launch). Set ENABLED to false once games run fine.
  */
 public final class AnyPlayLog {
@@ -35,15 +36,24 @@ public final class AnyPlayLog {
 
     private AnyPlayLog() {}
 
+    /** The plugin's folder for log.txt, launch.cfg and the game's own Player.log: /storage/emulated/0/AnyPlay/AnyPlayUnity */
+    public static File dir() {
+        return new File(Environment.getExternalStorageDirectory(), "AnyPlay/AnyPlayUnity");
+    }
+
     /**
-     * Optional test settings, read from /storage/emulated/0/Download/AnyPlayUnity/launch.cfg (one "key=value" per line,
+     * Optional test settings, read from /storage/emulated/0/AnyPlay/AnyPlayUnity/launch.cfg (one "key=value" per line,
      * use / instead of \\ in paths). Supported keys: game_args, dxvk_version, box64_preset, screen_size.
      * Only used while ENABLED is true.
      */
     public static Properties readConfig() {
         Properties props = new Properties();
         if (!ENABLED) return props;
-        File file = new File(Environment.getExternalStorageDirectory(), "Download/AnyPlayUnity/launch.cfg");
+        File file = new File(dir(), "launch.cfg");
+        if (!file.isFile()) {
+            // The old place (before the folder moved into AnyPlay/): still read, so an existing launch.cfg keeps working
+            file = new File(Environment.getExternalStorageDirectory(), "Download/AnyPlayUnity/launch.cfg");
+        }
         if (!file.isFile()) return props;
         try {
             FileInputStream in = new FileInputStream(file);
@@ -61,7 +71,7 @@ public final class AnyPlayLog {
         if (!ENABLED) return;
         close();
         try {
-            File dir = new File(Environment.getExternalStorageDirectory(), "Download/AnyPlayUnity");
+            File dir = dir();
             if (!dir.isDirectory() && !dir.mkdirs()) return;
             writer = new PrintWriter(new OutputStreamWriter(new FileOutputStream(new File(dir, "log.txt"), false), "UTF-8"), true);
             written = 0;
