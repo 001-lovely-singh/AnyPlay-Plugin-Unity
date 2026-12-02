@@ -142,7 +142,7 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
      * does not translate them again and reaches the first frame sooner. The first launch is as slow as before.
      * The folder lives in the app's cache dir (Android may clear it when the phone is low on space) and is
      * capped at [DYNACACHE_MAX_BYTES]. It is OFF by default (same as before). Turn it on with the preference
-     * "box64_dynacache" = true, or with dynacache=1 in Download/AnyPlayUnity/launch.cfg.
+     * "box64_dynacache" = true, or with dynacache=1 in AnyPlay/AnyPlayUnity/launch.cfg.
      */
     private void addDynaCacheEnvVars(Context context, SharedPreferences preferences, EnvVars envVars) {
         boolean enabled = preferences.getBoolean("box64_dynacache", false);
