@@ -127,10 +127,11 @@ public class LaunchActivity extends AppCompatActivity {
 
     /**
      * DirectDraw (ddraw) games: Wine's own ddraw draws with OpenGL, and this plugin has no OpenGL (no libEGL),
-     * so such a game closes right after it starts. cnc-ddraw draws through Direct3D 9 (DXVK, Vulkan) instead.
-     * launch.cfg: ddraw_wrapper=wined3d switches back to Wine's own ddraw.
+     * so such a game closes right after it starts. D7VK draws DirectDraw / Direct3D 7 through Vulkan instead, and
+     * (unlike cnc-ddraw) it also works for games that create DirectDraw through COM (DllGetClassObject).
+     * launch.cfg: ddraw_wrapper=cnc-ddraw or ddraw_wrapper=wined3d switch to the other wrappers.
      */
-    private String ddrawWrapper = DXWrappers.CNC_DDRAW;
+    private String ddrawWrapper = DXWrappers.D7VK;
 
     /**
      * Games open in a window with a Windows title bar. The plugin presses the game's own full screen key once
