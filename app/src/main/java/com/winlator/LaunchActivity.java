@@ -126,12 +126,12 @@ public class LaunchActivity extends AppCompatActivity {
     private String dxvkVersion = "";
 
     /**
-     * DirectDraw (ddraw) games: Wine's own ddraw draws with OpenGL, and this plugin has no OpenGL (no libEGL),
-     * so such a game closes right after it starts. D7VK draws DirectDraw / Direct3D 7 through Vulkan instead, and
-     * (unlike cnc-ddraw) it also works for games that create DirectDraw through COM (DllGetClassObject).
-     * launch.cfg: ddraw_wrapper=cnc-ddraw or ddraw_wrapper=wined3d switch to the other wrappers.
+     * DirectDraw (ddraw) wrapper, used for Wolf RPG games ONLY (other games, e.g. Unity, keep Wine's own ddraw, as before).
+     * Wine's own ddraw needs OpenGL, which this plugin does not have (no libEGL), so a DirectDraw game closes right
+     * after it starts. "d7vk-cnc" = D7VK + cnc-ddraw (experiment). launch.cfg: ddraw_wrapper=cnc-ddraw, d7vk or
+     * wined3d (= Wine's own ddraw) switch to the other ones.
      */
-    private String ddrawWrapper = DXWrappers.D7VK;
+    private String ddrawWrapper = "d7vk-cnc";
 
     /**
      * Games open in a window with a Windows title bar. The plugin presses the game's own full screen key once
@@ -283,7 +283,13 @@ public class LaunchActivity extends AppCompatActivity {
         if (!wantedDriver.equals(container.getGraphicsDriver())) container.setGraphicsDriver(wantedDriver);
         container.setDrives(drives);
         // Empty = the app's default DXVK version; "1.10.3" can be tried through launch.cfg on weak GPUs.
-        container.setDXWrapperConfig((dxvkVersion.isEmpty() ? "" : "version=" + dxvkVersion + ",") + "ddrawWrapper=" + ddrawWrapper);
+        StringBuilder dxConfig = new StringBuilder();
+        if (!dxvkVersion.isEmpty()) dxConfig.append("version=").append(dxvkVersion);
+        if (UnityZipExtractor.isWolfGameDir(gameDir) && !ddrawWrapper.equals(DXWrappers.WINED3D)) {
+            if (dxConfig.length() > 0) dxConfig.append(",");
+            dxConfig.append("ddrawWrapper=").append(ddrawWrapper);
+        }
+        container.setDXWrapperConfig(dxConfig.toString());
         container.saveData();
 
         if (AnyPlayLog.ENABLED) {
