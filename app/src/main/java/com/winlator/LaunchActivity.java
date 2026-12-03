@@ -133,6 +133,9 @@ public class LaunchActivity extends AppCompatActivity {
      */
     private String ddrawWrapper = "d7vk-cnc";
 
+    /** cnc-ddraw's renderer (used with "d7vk-cnc"): gdi, direct3d9, opengl or auto. launch.cfg: cnc_renderer=direct3d9 */
+    private String cncRenderer = "gdi";
+
     /**
      * Games open in a window with a Windows title bar. The plugin presses the game's own full screen key once
      * (F4 for Wolf RPG, Alt+Enter for everything else, e.g. Unity) to switch to full screen.
@@ -151,6 +154,7 @@ public class LaunchActivity extends AppCompatActivity {
         if (cfg.getProperty("box64_preset") != null && !cfg.getProperty("box64_preset").trim().isEmpty()) box64Preset = cfg.getProperty("box64_preset").trim();
         if (cfg.getProperty("dxvk_version") != null) dxvkVersion = cfg.getProperty("dxvk_version").trim();
         if (cfg.getProperty("ddraw_wrapper") != null) ddrawWrapper = cfg.getProperty("ddraw_wrapper").trim();
+        if (cfg.getProperty("cnc_renderer") != null) cncRenderer = cfg.getProperty("cnc_renderer").trim();
         // launch.cfg: auto_fullscreen=0 (or the old auto_f4=0) turns the automatic full screen key off
         if ("0".equals(cfg.getProperty("auto_fullscreen", "").trim()) || "0".equals(cfg.getProperty("auto_f4", "").trim())) autoFullscreen = false;
         // launch.cfg: thin_frame=0 keeps the normal Windows title bar / border
@@ -303,6 +307,7 @@ public class LaunchActivity extends AppCompatActivity {
         intent.putExtra("container_id", container.id);
         intent.putExtra("exec_path", gamePath);
         intent.putExtra("exec_args", gameArgs);
+        intent.putExtra("cnc_renderer", cncRenderer);
         intent.putExtra("thin_frame", thinWindowFrame);
         if (autoFullscreen) {
             intent.putExtra("auto_fullscreen_key", UnityZipExtractor.isWolfGameDir(gameDir) ? "F4" : "ALT_ENTER");
