@@ -996,7 +996,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         boolean changed = !cacheId.equals(container.getExtra("dxwrapper"));
         VKD3DConfigDialog.setEnvVars(dxwrapperConfig[1], envVars);
 
-        if (ddrawWrapper.equals(DXWrappers.CNC_DDRAW)) envVars.put("CNC_DDRAW_CONFIG_FILE", "C:\\ProgramData\\cnc-ddraw\\ddraw.ini");
+        if (ddrawWrapper.equals(DXWrappers.CNC_DDRAW) || ddrawWrapper.equals("d7vk-cnc")) envVars.put("CNC_DDRAW_CONFIG_FILE", "C:\\ProgramData\\cnc-ddraw\\ddraw.ini");
 
         if (!changed) return false;
         container.putExtra("dxwrapper", cacheId);
@@ -1048,6 +1048,21 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 FileUtils.copy(this, assetDir+"/Shaders", shadersDir);
                 TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, this, assetDir+"/ddraw.tzst", windowsDir);
                 break;
+            case "d7vk-cnc": {
+                // Experiment for DirectDraw games: D7VK is ddraw.dll (it can create DirectDraw through COM and draws
+                // Direct3D with DXVK), and cnc-ddraw (Direct3D 9 / GDI, no OpenGL) takes the place of Wine's own ddraw
+                // that D7VK hands the DirectDraw (2D) work to, because Wine's ddraw would need OpenGL.
+                final String cncAssetDir = "dxwrapper/cnc-ddraw-"+DefaultVersion.CNC_DDRAW;
+                File cncConfigFile = new File(rootDir, RootFS.WINEPREFIX+"/drive_c/ProgramData/cnc-ddraw/ddraw.ini");
+                if (!cncConfigFile.isFile()) FileUtils.copy(this, cncAssetDir+"/ddraw.ini", cncConfigFile);
+                File cncShadersDir = new File(rootDir, RootFS.WINEPREFIX+"/drive_c/ProgramData/cnc-ddraw/Shaders");
+                FileUtils.delete(cncShadersDir);
+                FileUtils.copy(this, cncAssetDir+"/Shaders", cncShadersDir);
+                TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, this, cncAssetDir+"/ddraw.tzst", windowsDir);
+                (new File(containerSysWoW64Dir, "ddraw.dll")).renameTo(new File(containerSysWoW64Dir, "ddraw_.dll"));
+                TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, this, "dxwrapper/d7vk-"+DefaultVersion.D7VK+".tzst", windowsDir);
+                break;
+            }
             case DXWrappers.D7VK:
                 restoreBuiltinDllFiles("ddraw.dll");
                 (new File(containerSysWoW64Dir, "ddraw.dll")).renameTo(new File(containerSysWoW64Dir, "ddraw_.dll"));
