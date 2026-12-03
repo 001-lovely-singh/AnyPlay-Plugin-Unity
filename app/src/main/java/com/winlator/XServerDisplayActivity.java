@@ -994,6 +994,11 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         String ddrawWrapper = dxwrapperConfig[0].get("ddrawWrapper", DXWrappers.WINED3D);
         cacheId += "-"+DXWrappers.VKD3D+"-"+dxwrapperConfig[1].get("version", DefaultVersion.VKD3D)+"-"+ddrawWrapper;
         boolean changed = !cacheId.equals(container.getExtra("dxwrapper"));
+        {
+            File wow64Dir = new File(rootFS.getRootDir(), RootFS.WINEPREFIX+"/drive_c/windows/syswow64");
+            AnyPlayLog.write("DirectDraw wrapper: " + ddrawWrapper + " (changed=" + changed + ", ddraw.dll "
+                    + new File(wow64Dir, "ddraw.dll").length() + " bytes, ddraw_.dll " + new File(wow64Dir, "ddraw_.dll").length() + " bytes)");
+        }
         VKD3DConfigDialog.setEnvVars(dxwrapperConfig[1], envVars);
 
         if (ddrawWrapper.equals(DXWrappers.CNC_DDRAW) || ddrawWrapper.equals("d7vk-cnc")) envVars.put("CNC_DDRAW_CONFIG_FILE", "C:\\ProgramData\\cnc-ddraw\\ddraw.ini");
@@ -1054,7 +1059,14 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 // that D7VK hands the DirectDraw (2D) work to, because Wine's ddraw would need OpenGL.
                 final String cncAssetDir = "dxwrapper/cnc-ddraw-"+DefaultVersion.CNC_DDRAW;
                 File cncConfigFile = new File(rootDir, RootFS.WINEPREFIX+"/drive_c/ProgramData/cnc-ddraw/ddraw.ini");
-                if (!cncConfigFile.isFile()) FileUtils.copy(this, cncAssetDir+"/ddraw.ini", cncConfigFile);
+                // always a fresh copy, with the renderer we ask for: "auto" tries Direct3D 9 and then OpenGL, and
+                // OpenGL does not work here (no libEGL), so the default is gdi (no OpenGL, no Vulkan needed).
+                FileUtils.copy(this, cncAssetDir+"/ddraw.ini", cncConfigFile);
+                String cncIni = FileUtils.readString(cncConfigFile);
+                String cncRenderer = getIntent().getStringExtra("cnc_renderer");
+                if (cncIni != null && cncRenderer != null && !cncRenderer.isEmpty()) {
+                    FileUtils.writeString(cncConfigFile, cncIni.replaceFirst("(?m)^renderer=.*$", "renderer=" + cncRenderer));
+                }
                 File cncShadersDir = new File(rootDir, RootFS.WINEPREFIX+"/drive_c/ProgramData/cnc-ddraw/Shaders");
                 FileUtils.delete(cncShadersDir);
                 FileUtils.copy(this, cncAssetDir+"/Shaders", cncShadersDir);
