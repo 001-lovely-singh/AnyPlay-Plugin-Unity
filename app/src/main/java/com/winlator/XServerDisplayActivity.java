@@ -667,6 +667,8 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         boolean enableWineDebug = preferences.getBoolean("enable_wine_debug", false);
         String wineDebugChannels = preferences.getString("wine_debug_channels", SettingsFragment.DEFAULT_WINE_DEBUG_CHANNELS);
         envVars.put("WINEDEBUG", enableWineDebug && !wineDebugChannels.isEmpty() ? "+"+wineDebugChannels.replace(",", ",+") : "-all");
+        String wineDebugOverride = getIntent().getStringExtra("wine_debug"); // from launch.cfg (wine_debug=...)
+        if (wineDebugOverride != null && !wineDebugOverride.isEmpty()) envVars.put("WINEDEBUG", wineDebugOverride);
 
         FileUtils.clear(rootFS.getTmpDir());
 
@@ -1066,6 +1068,11 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 String cncRenderer = getIntent().getStringExtra("cnc_renderer");
                 if (cncIni != null && cncRenderer != null && !cncRenderer.isEmpty()) {
                     FileUtils.writeString(cncConfigFile, cncIni.replaceFirst("(?m)^renderer=.*$", "renderer=" + cncRenderer));
+                }
+                {
+                    String written = FileUtils.readString(cncConfigFile);
+                    java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?m)^renderer=.*$").matcher(written == null ? "" : written);
+                    AnyPlayLog.write("cnc-ddraw ini: " + (m.find() ? m.group() : "no renderer line") + " (file " + cncConfigFile.length() + " bytes)");
                 }
                 File cncShadersDir = new File(rootDir, RootFS.WINEPREFIX+"/drive_c/ProgramData/cnc-ddraw/Shaders");
                 FileUtils.delete(cncShadersDir);
