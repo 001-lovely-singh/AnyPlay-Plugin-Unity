@@ -667,8 +667,6 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         boolean enableWineDebug = preferences.getBoolean("enable_wine_debug", false);
         String wineDebugChannels = preferences.getString("wine_debug_channels", SettingsFragment.DEFAULT_WINE_DEBUG_CHANNELS);
         envVars.put("WINEDEBUG", enableWineDebug && !wineDebugChannels.isEmpty() ? "+"+wineDebugChannels.replace(",", ",+") : "-all");
-        String wineDebugOverride = getIntent().getStringExtra("wine_debug"); // from launch.cfg (wine_debug=...)
-        if (wineDebugOverride != null && !wineDebugOverride.isEmpty()) envVars.put("WINEDEBUG", wineDebugOverride);
 
         FileUtils.clear(rootFS.getTmpDir());
 
@@ -996,14 +994,9 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         String ddrawWrapper = dxwrapperConfig[0].get("ddrawWrapper", DXWrappers.WINED3D);
         cacheId += "-"+DXWrappers.VKD3D+"-"+dxwrapperConfig[1].get("version", DefaultVersion.VKD3D)+"-"+ddrawWrapper;
         boolean changed = !cacheId.equals(container.getExtra("dxwrapper"));
-        {
-            File wow64Dir = new File(rootFS.getRootDir(), RootFS.WINEPREFIX+"/drive_c/windows/syswow64");
-            AnyPlayLog.write("DirectDraw wrapper: " + ddrawWrapper + " (changed=" + changed + ", ddraw.dll "
-                    + new File(wow64Dir, "ddraw.dll").length() + " bytes, ddraw_.dll " + new File(wow64Dir, "ddraw_.dll").length() + " bytes)");
-        }
         VKD3DConfigDialog.setEnvVars(dxwrapperConfig[1], envVars);
 
-        if (ddrawWrapper.equals(DXWrappers.CNC_DDRAW) || ddrawWrapper.equals("d7vk-cnc")) envVars.put("CNC_DDRAW_CONFIG_FILE", "C:\\ProgramData\\cnc-ddraw\\ddraw.ini");
+        if (ddrawWrapper.equals(DXWrappers.CNC_DDRAW)) envVars.put("CNC_DDRAW_CONFIG_FILE", "C:\\ProgramData\\cnc-ddraw\\ddraw.ini");
 
         if (!changed) return false;
         container.putExtra("dxwrapper", cacheId);
@@ -1055,33 +1048,6 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 FileUtils.copy(this, assetDir+"/Shaders", shadersDir);
                 TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, this, assetDir+"/ddraw.tzst", windowsDir);
                 break;
-            case "d7vk-cnc": {
-                // Experiment for DirectDraw games: D7VK is ddraw.dll (it can create DirectDraw through COM and draws
-                // Direct3D with DXVK), and cnc-ddraw (Direct3D 9 / GDI, no OpenGL) takes the place of Wine's own ddraw
-                // that D7VK hands the DirectDraw (2D) work to, because Wine's ddraw would need OpenGL.
-                final String cncAssetDir = "dxwrapper/cnc-ddraw-"+DefaultVersion.CNC_DDRAW;
-                File cncConfigFile = new File(rootDir, RootFS.WINEPREFIX+"/drive_c/ProgramData/cnc-ddraw/ddraw.ini");
-                // always a fresh copy, with the renderer we ask for: "auto" tries Direct3D 9 and then OpenGL, and
-                // OpenGL does not work here (no libEGL), so the default is gdi (no OpenGL, no Vulkan needed).
-                FileUtils.copy(this, cncAssetDir+"/ddraw.ini", cncConfigFile);
-                String cncIni = FileUtils.readString(cncConfigFile);
-                String cncRenderer = getIntent().getStringExtra("cnc_renderer");
-                if (cncIni != null && cncRenderer != null && !cncRenderer.isEmpty()) {
-                    FileUtils.writeString(cncConfigFile, cncIni.replaceFirst("(?m)^renderer=.*$", "renderer=" + cncRenderer));
-                }
-                {
-                    String written = FileUtils.readString(cncConfigFile);
-                    java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?m)^renderer=.*$").matcher(written == null ? "" : written);
-                    AnyPlayLog.write("cnc-ddraw ini: " + (m.find() ? m.group() : "no renderer line") + " (file " + cncConfigFile.length() + " bytes)");
-                }
-                File cncShadersDir = new File(rootDir, RootFS.WINEPREFIX+"/drive_c/ProgramData/cnc-ddraw/Shaders");
-                FileUtils.delete(cncShadersDir);
-                FileUtils.copy(this, cncAssetDir+"/Shaders", cncShadersDir);
-                TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, this, cncAssetDir+"/ddraw.tzst", windowsDir);
-                (new File(containerSysWoW64Dir, "ddraw.dll")).renameTo(new File(containerSysWoW64Dir, "ddraw_.dll"));
-                TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, this, "dxwrapper/d7vk-"+DefaultVersion.D7VK+".tzst", windowsDir);
-                break;
-            }
             case DXWrappers.D7VK:
                 restoreBuiltinDllFiles("ddraw.dll");
                 (new File(containerSysWoW64Dir, "ddraw.dll")).renameTo(new File(containerSysWoW64Dir, "ddraw_.dll"));
