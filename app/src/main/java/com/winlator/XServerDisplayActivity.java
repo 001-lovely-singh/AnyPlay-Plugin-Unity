@@ -683,13 +683,6 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             if (shortcut != null) envVars.putAll(shortcut.getExtra("envVars"));
             if (!envVars.has("WINEESYNC")) envVars.put("WINEESYNC", "1");
 
-            // Japanese/Korean/Chinese exe names: Wine must use the matching ANSI code page,
-            // otherwise winhandler.exe gets "?" instead of the name and shows "Invalid name."
-            if (!envVars.has("LC_ALL")) {
-                String cjkLocale = getCjkLocaleForExecPath();
-                if (cjkLocale != null) envVars.put("LC_ALL", cjkLocale);
-            }
-
             guestProgramLauncherComponent.setBox64Preset(shortcut != null ? shortcut.getExtra("box64Preset", container.getBox64Preset()) : container.getBox64Preset());
         }
 
@@ -1128,21 +1121,6 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
     private boolean isGenerateWineprefix() {
         return getIntent().getBooleanExtra("generate_wineprefix", false);
-    }
-
-    private String getCjkLocaleForExecPath() {
-        String path = shortcut != null ? shortcut.path : getIntent().getStringExtra("exec_path");
-        if (path == null) return null;
-
-        boolean han = false;
-        for (int i = 0; i < path.length(); i++) {
-            char c = path.charAt(i);
-            if (c < 128) continue;
-            if ((c >= 0x3040 && c <= 0x30FF) || (c >= 0xFF66 && c <= 0xFF9F)) return "ja_JP.UTF-8"; // Hiragana, Katakana
-            if ((c >= 0xAC00 && c <= 0xD7AF) || (c >= 0x1100 && c <= 0x11FF)) return "ko_KR.UTF-8";  // Hangul
-            if (c >= 0x4E00 && c <= 0x9FFF) han = true;                                              // Kanji / Hanzi
-        }
-        return han ? "ja_JP.UTF-8" : null;
     }
 
     private String getWineStartCommand() {
