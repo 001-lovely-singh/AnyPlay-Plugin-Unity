@@ -22,7 +22,6 @@ import androidx.core.content.ContextCompat;
 
 import com.winlator.container.Container;
 import com.winlator.container.ContainerManager;
-import com.winlator.container.DXWrappers;
 import com.winlator.container.GraphicsDrivers;
 import com.winlator.core.AppUtils;
 import com.winlator.xenvironment.RootFSInstaller;
@@ -125,19 +124,6 @@ public class LaunchActivity extends AppCompatActivity {
 
     private String dxvkVersion = "";
 
-    /**
-     * DirectDraw (ddraw) wrapper, used for Wolf RPG games ONLY (other games, e.g. Unity, keep Wine's own ddraw, as before).
-     * Wine's own ddraw needs OpenGL, which this plugin does not have (no libEGL), so a DirectDraw game closes right
-     * after it starts. "d7vk-cnc" = D7VK + cnc-ddraw (experiment). launch.cfg: ddraw_wrapper=cnc-ddraw, d7vk or
-     * wined3d (= Wine's own ddraw) switch to the other ones.
-     */
-    private String ddrawWrapper = "d7vk-cnc";
-
-    /** cnc-ddraw's renderer (used with "d7vk-cnc"): gdi, direct3d9, opengl or auto. launch.cfg: cnc_renderer=direct3d9 */
-    private String cncRenderer = "gdi";
-
-    /** launch.cfg: wine_debug=+loaddll,+wgl turns on those Wine debug channels (a trace for finding why a game closes). */
-    private String wineDebug = "";
 
     /**
      * Games open in a window with a Windows title bar. The plugin presses the game's own full screen key once
@@ -156,9 +142,6 @@ public class LaunchActivity extends AppCompatActivity {
         if (cfg.getProperty("screen_size") != null && cfg.getProperty("screen_size").trim().matches("\\d{3,4}x\\d{3,4}")) screenSize = cfg.getProperty("screen_size").trim();
         if (cfg.getProperty("box64_preset") != null && !cfg.getProperty("box64_preset").trim().isEmpty()) box64Preset = cfg.getProperty("box64_preset").trim();
         if (cfg.getProperty("dxvk_version") != null) dxvkVersion = cfg.getProperty("dxvk_version").trim();
-        if (cfg.getProperty("ddraw_wrapper") != null) ddrawWrapper = cfg.getProperty("ddraw_wrapper").trim();
-        if (cfg.getProperty("cnc_renderer") != null) cncRenderer = cfg.getProperty("cnc_renderer").trim();
-        if (cfg.getProperty("wine_debug") != null) wineDebug = cfg.getProperty("wine_debug").trim();
         // launch.cfg: auto_fullscreen=0 (or the old auto_f4=0) turns the automatic full screen key off
         if ("0".equals(cfg.getProperty("auto_fullscreen", "").trim()) || "0".equals(cfg.getProperty("auto_f4", "").trim())) autoFullscreen = false;
         // launch.cfg: thin_frame=0 keeps the normal Windows title bar / border
@@ -291,13 +274,7 @@ public class LaunchActivity extends AppCompatActivity {
         if (!wantedDriver.equals(container.getGraphicsDriver())) container.setGraphicsDriver(wantedDriver);
         container.setDrives(drives);
         // Empty = the app's default DXVK version; "1.10.3" can be tried through launch.cfg on weak GPUs.
-        StringBuilder dxConfig = new StringBuilder();
-        if (!dxvkVersion.isEmpty()) dxConfig.append("version=").append(dxvkVersion);
-        if (UnityZipExtractor.isWolfGameDir(gameDir) && !ddrawWrapper.equals(DXWrappers.WINED3D)) {
-            if (dxConfig.length() > 0) dxConfig.append(",");
-            dxConfig.append("ddrawWrapper=").append(ddrawWrapper);
-        }
-        container.setDXWrapperConfig(dxConfig.toString());
+        container.setDXWrapperConfig(dxvkVersion.isEmpty() ? "" : "version=" + dxvkVersion);
         container.saveData();
 
         if (AnyPlayLog.ENABLED) {
@@ -311,8 +288,6 @@ public class LaunchActivity extends AppCompatActivity {
         intent.putExtra("container_id", container.id);
         intent.putExtra("exec_path", gamePath);
         intent.putExtra("exec_args", gameArgs);
-        intent.putExtra("cnc_renderer", cncRenderer);
-        if (!wineDebug.isEmpty()) intent.putExtra("wine_debug", wineDebug);
         intent.putExtra("thin_frame", thinWindowFrame);
         if (autoFullscreen) {
             intent.putExtra("auto_fullscreen_key", UnityZipExtractor.isWolfGameDir(gameDir) ? "F4" : "ALT_ENTER");
