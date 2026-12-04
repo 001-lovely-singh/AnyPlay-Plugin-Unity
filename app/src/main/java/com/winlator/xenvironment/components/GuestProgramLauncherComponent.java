@@ -6,7 +6,6 @@ import android.os.Process;
 
 import androidx.preference.PreferenceManager;
 
-import com.winlator.AnyPlayLog;
 import com.winlator.box64.Box64Preset;
 import com.winlator.box64.Box64PresetManager;
 import com.winlator.core.Callback;
@@ -134,66 +133,6 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
         FileUtils.copy(context, "box64/default.box64rc", new File(rootFS.getRootDir(), "/etc/config.box64rc"));
     }
 
-    /** Biggest size of the Box64 DynaCache folder; older files are deleted when it grows past this. */
-    private static final long DYNACACHE_MAX_BYTES = 300L * 1024 * 1024;
-
-    /**
-     * Box64 DynaCache keeps the translated (ARM) code of the game's and Wine's dlls on disk, so the next launch
-     * does not translate them again and reaches the first frame sooner. The first launch is as slow as before.
-     * The folder lives in the app's cache dir (Android may clear it when the phone is low on space) and is
-     * capped at [DYNACACHE_MAX_BYTES]. It is OFF by default (same as before). Turn it on with the preference
-     * "box64_dynacache" = true, or with dynacache=1 in AnyPlay/AnyPlayUnity/launch.cfg.
-     */
-    private void addDynaCacheEnvVars(Context context, SharedPreferences preferences, EnvVars envVars) {
-        boolean enabled = preferences.getBoolean("box64_dynacache", false);
-        if (AnyPlayLog.ENABLED) {
-            String value = AnyPlayLog.readConfig().getProperty("dynacache", "").trim();
-            if (value.equals("0")) enabled = false;
-            else if (value.equals("1")) enabled = true;
-        }
-
-        File cacheDir = new File(context.getCacheDir(), "box64cache");
-        if (!enabled) {
-            envVars.put("BOX64_DYNACACHE", "0");
-            return;
-        }
-
-        if (!cacheDir.isDirectory() && !cacheDir.mkdirs()) {
-            envVars.put("BOX64_DYNACACHE", "0");
-            return;
-        }
-        trimCacheDir(cacheDir, DYNACACHE_MAX_BYTES);
-        envVars.put("BOX64_DYNACACHE", "1");
-        envVars.put("BOX64_DYNACACHE_FOLDER", cacheDir.getPath());
-    }
-
-    /** Deletes the oldest files until the folder is at most [maxBytes]. */
-    private static void trimCacheDir(File dir, long maxBytes) {
-        java.util.ArrayList<File> files = new java.util.ArrayList<>();
-        long total = 0;
-        java.util.ArrayDeque<File> pending = new java.util.ArrayDeque<>();
-        pending.add(dir);
-        while (!pending.isEmpty()) {
-            File[] children = pending.poll().listFiles();
-            if (children == null) continue;
-            for (File child : children) {
-                if (child.isDirectory()) pending.add(child);
-                else {
-                    files.add(child);
-                    total += child.length();
-                }
-            }
-        }
-        if (total <= maxBytes) return;
-
-        java.util.Collections.sort(files, (a, b) -> Long.compare(a.lastModified(), b.lastModified()));
-        for (File file : files) {
-            if (total <= maxBytes) break;
-            long size = file.length();
-            if (file.delete()) total -= size;
-        }
-    }
-
     private void addBox64EnvVars(EnvVars envVars) {
         Context context = environment.getContext();
         RootFS rootFS = environment.getRootFS();
@@ -203,7 +142,7 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
 
         envVars.put("BOX64_NOBANNER", box64Logs >= 1 ? "0" : "1");
         envVars.put("BOX64_DYNAREC", "1");
-        addDynaCacheEnvVars(context, preferences, envVars);
+        envVars.put("BOX64_DYNACACHE", "0");
 
         if (box64Logs >= 1) {
             envVars.put("BOX64_LOG", "1");
