@@ -468,7 +468,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         return preferences;
     }
 
-    // ---- Wolf RPG: automatic cnc-ddraw fix (see GraphicsFix) -------------------
+    // ---- Wolf RPG: automatic GDI renderer fix (see GraphicsFix) -------------------
 
     private final java.util.concurrent.atomic.AtomicBoolean glFixStarted = new java.util.concurrent.atomic.AtomicBoolean(false);
 
@@ -486,18 +486,18 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             if (!line.contains("Failed to load libEGL") && !line.contains("Unable to activate OpenGL context")) return;
             if (!glFixStarted.compareAndSet(false, true)) return;
 
-            GraphicsFix.markCncDdraw(XServerDisplayActivity.this, getIntent().getStringExtra("game_key"));
-            AnyPlayLog.write("No OpenGL for this Wolf game -> restarting it once with cnc-ddraw");
+            GraphicsFix.markGdiRenderer(XServerDisplayActivity.this, getIntent().getStringExtra("game_key"));
+            AnyPlayLog.write("No OpenGL for this Wolf game -> restarting it once with the GDI renderer");
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
-                    restartWithCncDdraw();
+                    restartWithGdiRenderer();
                 }
             });
         }
     };
 
-    private void restartWithCncDdraw() {
+    private void restartWithGdiRenderer() {
         Intent target = getIntent().getParcelableExtra("relaunch_intent");
         if (target == null) return;
 
@@ -713,6 +713,9 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         boolean enableWineDebug = preferences.getBoolean("enable_wine_debug", false);
         String wineDebugChannels = preferences.getString("wine_debug_channels", SettingsFragment.DEFAULT_WINE_DEBUG_CHANNELS);
         envVars.put("WINEDEBUG", enableWineDebug && !wineDebugChannels.isEmpty() ? "+"+wineDebugChannels.replace(",", ",+") : (glFixWanted() ? "-all,err+wgl,err+winediag" : "-all"));
+
+        // Set by the automatic fix (GraphicsFix): WineD3D without OpenGL
+        if (getIntent().getBooleanExtra("force_gdi_renderer", false)) envVars.put("WINE_D3D_CONFIG", "renderer=gdi");
 
         FileUtils.clear(rootFS.getTmpDir());
 
