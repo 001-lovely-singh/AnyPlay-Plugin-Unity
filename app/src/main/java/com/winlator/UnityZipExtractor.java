@@ -26,7 +26,7 @@ import org.apache.commons.compress.archivers.zip.ZipFile;
  * The next launch of the same zip starts straight from the cache. Only the last
  * MAX_CACHED_GAMES games are kept.
  *
- * Saves: most Unity games save into the Wine prefix (AppData), which survives cache clean-up.
+ * Saves: see SaveRedirector. They are kept in AnyPlay/Saves/<zip name>/, outside this cache, so clean-up never touches them.
  */
 public final class UnityZipExtractor {
     public interface Progress {
@@ -327,7 +327,14 @@ public final class UnityZipExtractor {
     }
 
     private static void deleteRecursive(File f) {
-        if (f == null || !f.exists()) return;
+        if (f == null) return;
+        // A save folder inside the cache is a LINK to AnyPlay/Saves/<name> (see SaveRedirector):
+        // remove only the link, never follow it, or the player's saves would be deleted too.
+        if (java.nio.file.Files.isSymbolicLink(f.toPath())) {
+            f.delete();
+            return;
+        }
+        if (!f.exists()) return;
         File[] kids = f.listFiles();
         if (kids != null) for (File k : kids) deleteRecursive(k);
         f.delete();
