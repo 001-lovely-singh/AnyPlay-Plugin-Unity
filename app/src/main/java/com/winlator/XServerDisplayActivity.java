@@ -822,8 +822,6 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         touchpadView.setSensitivity(globalCursorSpeed);
         touchpadView.setMoveCursorToTouchpoint(preferences.getBoolean("move_cursor_to_touchpoint", false));
         touchpadView.setDirectTouch(true); // AnyPlay: tap where you want to click, no mouse cursor
-        // Wolf RPG reads the mouse button once per frame, so a very short click can be missed: hold it longer
-        if (getIntent().getBooleanExtra("is_wolf", false)) touchpadView.setDirectReleaseDelay(120);
         touchpadView.setFourFingersTapCallback(() -> {
             if (!drawerLayout.isDrawerOpen(GravityCompat.START)) drawerLayout.openDrawer(GravityCompat.START);
         });
