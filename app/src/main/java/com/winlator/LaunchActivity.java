@@ -277,6 +277,9 @@ public class LaunchActivity extends AppCompatActivity {
         container.setDXWrapperConfig(dxvkVersion.isEmpty() ? "" : "version=" + dxvkVersion);
         container.saveData();
 
+        // Saves go to /storage/emulated/0/AnyPlay/Saves/<name>/ like in the main AnyPlay app (see SaveRedirector).
+        SaveRedirector.apply(container, gameDir, gameZip, gameDirExtra);
+
         if (AnyPlayLog.ENABLED) {
             SharedPreferences preferences = PreferenceManager.getDefaultSharedPreferences(this);
             preferences.edit().putBoolean("enable_wine_debug", true).putInt("box64_logs", 1).apply();
