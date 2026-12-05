@@ -45,7 +45,7 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
     // 1 finger: the pointer jumps to the finger; a tap is a left click; moving the finger drags.
     // 2 fingers: scroll; a quick two-finger tap is a right click.
     private static final short DIRECT_PRESS_DELAY_MS = 70;
-    private static final short DIRECT_RELEASE_DELAY_MS = 40;
+    private short directReleaseDelayMs = 40;
     private static final short DIRECT_TWO_FINGER_TAP_MS = 250;
     private static final byte DIRECT_DRAG_DISTANCE = 12;
     private static final byte DIRECT_SCROLL_STEP = 60;
@@ -377,6 +377,11 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
         this.fourFingersTapCallback = fourFingersTapCallback;
     }
 
+    /** How long a tapped mouse button stays down (ms). Games that poll the mouse once per frame need more than the default. */
+    public void setDirectReleaseDelay(int ms) {
+        directReleaseDelayMs = (short)Math.max(0, Math.min(ms, 500));
+    }
+
     public boolean isDirectTouch() {
         return directTouch;
     }
@@ -520,7 +525,7 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
     private void releaseDirectLeftSoon() {
         if (directReleasePending) return;
         directReleasePending = true;
-        postDelayed(directReleaseRunnable, DIRECT_RELEASE_DELAY_MS);
+        postDelayed(directReleaseRunnable, directReleaseDelayMs);
     }
 
     private void flushDirectRelease() {
@@ -534,7 +539,7 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
     private void clickDirectRight() {
         if (!pointerButtonRightEnabled || xServer.pointer.isButtonPressed(Pointer.Button.BUTTON_RIGHT)) return;
         xServer.injectPointerButtonPress(Pointer.Button.BUTTON_RIGHT);
-        postDelayed(() -> xServer.injectPointerButtonRelease(Pointer.Button.BUTTON_RIGHT), DIRECT_RELEASE_DELAY_MS);
+        postDelayed(() -> xServer.injectPointerButtonRelease(Pointer.Button.BUTTON_RIGHT), directReleaseDelayMs);
     }
 
     public boolean isMoveCursorToTouchpoint() {
