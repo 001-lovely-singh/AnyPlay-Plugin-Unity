@@ -3,7 +3,10 @@ package com.winlator;
 import android.app.Activity;
 import android.content.Intent;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.Process;
+import android.widget.Toast;
 
 /**
  * Restarts the game from a second process (declared with android:process=":restart" in the manifest).
@@ -21,12 +24,21 @@ public class RestartActivity extends Activity {
         int pid = getIntent().getIntExtra(EXTRA_PID, -1);
         Intent target = getIntent().getParcelableExtra(EXTRA_TARGET);
 
+        // Shown from here, not from the game's process: that one is already ending.
+        Toast.makeText(getApplicationContext(), "Adjusting the graphics for this game, restarting...", Toast.LENGTH_LONG).show();
+
         if (pid > 0 && pid != Process.myPid()) Process.killProcess(pid);
         if (target != null) {
             target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
             startActivity(target);
         }
         finish();
-        Runtime.getRuntime().exit(0);
+        // Stay alive a moment so the message can be shown, then end this helper process.
+        new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                Runtime.getRuntime().exit(0);
+            }
+        }, 3000);
     }
 }
