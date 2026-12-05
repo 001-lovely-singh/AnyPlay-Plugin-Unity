@@ -123,6 +123,7 @@ public class LaunchActivity extends AppCompatActivity {
     }
 
     private String dxvkVersion = "";
+    private String ddrawWrapper = "";
 
 
     /**
@@ -142,13 +143,14 @@ public class LaunchActivity extends AppCompatActivity {
         if (cfg.getProperty("screen_size") != null && cfg.getProperty("screen_size").trim().matches("\\d{3,4}x\\d{3,4}")) screenSize = cfg.getProperty("screen_size").trim();
         if (cfg.getProperty("box64_preset") != null && !cfg.getProperty("box64_preset").trim().isEmpty()) box64Preset = cfg.getProperty("box64_preset").trim();
         if (cfg.getProperty("dxvk_version") != null) dxvkVersion = cfg.getProperty("dxvk_version").trim();
+        if (cfg.getProperty("ddraw_wrapper") != null) ddrawWrapper = cfg.getProperty("ddraw_wrapper").trim();
         // launch.cfg: auto_fullscreen=0 (or the old auto_f4=0) turns the automatic full screen key off
         if ("0".equals(cfg.getProperty("auto_fullscreen", "").trim()) || "0".equals(cfg.getProperty("auto_f4", "").trim())) autoFullscreen = false;
         // launch.cfg: thin_frame=0 keeps the normal Windows title bar / border
         if ("0".equals(cfg.getProperty("thin_frame", "").trim())) thinWindowFrame = false;
         // Unity writes its own log into the game folder (G: is the game folder)
         if (!gameArgs.contains("-logFile")) gameArgs = (gameArgs + " -logFile F:/AnyPlay-Player.log").trim();
-        AnyPlayLog.write("test config: args=" + gameArgs + " screen=" + screenSize + " box64=" + box64Preset + " dxvk=" + (dxvkVersion.isEmpty() ? "default" : dxvkVersion));
+        AnyPlayLog.write("test config: args=" + gameArgs + " screen=" + screenSize + " box64=" + box64Preset + " dxvk=" + (dxvkVersion.isEmpty() ? "default" : dxvkVersion) + " ddraw=" + (ddrawWrapper.isEmpty() ? "default" : ddrawWrapper));
     }
 
     private void prepare() {
@@ -274,7 +276,17 @@ public class LaunchActivity extends AppCompatActivity {
         if (!wantedDriver.equals(container.getGraphicsDriver())) container.setGraphicsDriver(wantedDriver);
         container.setDrives(drives);
         // Empty = the app's default DXVK version; "1.10.3" can be tried through launch.cfg on weak GPUs.
-        container.setDXWrapperConfig(dxvkVersion.isEmpty() ? "" : "version=" + dxvkVersion);
+        String dxConfig = dxvkVersion.isEmpty() ? "" : "version=" + dxvkVersion;
+        // The on-screen gamepad layout and the graphics fix are saved per game: the zip, or the game's folder.
+        String gameKey = gameZip != null ? gameZip : (gameDirExtra != null ? gameDirExtra : gameDir.getPath());
+        boolean isWolf = UnityZipExtractor.isWolfGameDir(gameDir);
+        // Wine's own ddraw needs OpenGL, which this rootfs lacks. Off for every game, until a game closes with
+        // "egl_init Failed to load libEGL.so.1": then XServerDisplayActivity flags it (GraphicsFix) and restarts it once.
+        // (launch.cfg: ddraw_wrapper=cnc-ddraw forces it for testing.)
+        boolean useCncDdraw = ddrawWrapper.equals("cnc-ddraw") || GraphicsFix.needsCncDdraw(this, gameKey);
+        if (useCncDdraw) dxConfig += (dxConfig.isEmpty() ? "" : ",") + "ddrawWrapper=cnc-ddraw";
+        AnyPlayLog.write("ddraw wrapper: " + (useCncDdraw ? "cnc-ddraw" : "default (wined3d)"));
+        container.setDXWrapperConfig(dxConfig);
         container.saveData();
 
         // Saves go to /storage/emulated/0/AnyPlay/Saves/<name>/ like in the main AnyPlay app (see SaveRedirector).
@@ -295,9 +307,11 @@ public class LaunchActivity extends AppCompatActivity {
         if (autoFullscreen) {
             intent.putExtra("auto_fullscreen_key", UnityZipExtractor.isWolfGameDir(gameDir) ? "F4" : "ALT_ENTER");
         }
-        // The on-screen gamepad layout is saved per game: the zip, or the game's folder.
-        String gameKey = gameZip != null ? gameZip : (gameDirExtra != null ? gameDirExtra : gameDir.getPath());
         intent.putExtra("game_key", gameKey);
+        // For the automatic restart (see GraphicsFix / RestartActivity)
+        intent.putExtra("relaunch_intent", new Intent(getIntent()));
+        intent.putExtra("is_wolf", isWolf);
+        intent.putExtra("ddraw_fix_applied", useCncDdraw);
         startActivity(intent);
         finish();
     }
