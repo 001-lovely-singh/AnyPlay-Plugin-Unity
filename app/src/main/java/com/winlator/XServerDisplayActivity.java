@@ -488,32 +488,36 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
             GraphicsFix.markGdiRenderer(XServerDisplayActivity.this, getIntent().getStringExtra("game_key"));
             AnyPlayLog.write("No OpenGL for this Wolf game -> restarting it once with the GDI renderer");
-            runOnUiThread(new Runnable() {
-                @Override
-                public void run() {
-                    restartWithGdiRenderer();
-                }
-            });
+            // Right here, not on the UI thread: the game ends by itself a moment after this error and the app
+            // exits with it, so a later restart would never run.
+            launchRestart();
         }
     };
 
-    private void restartWithGdiRenderer() {
+    private final java.util.concurrent.atomic.AtomicBoolean restartLaunched = new java.util.concurrent.atomic.AtomicBoolean(false);
+
+    /** Starts RestartActivity (own process), which kills this process and opens the game's launch Intent again. Safe from any thread. */
+    private void launchRestart() {
+        if (!restartLaunched.compareAndSet(false, true)) return;
         Intent target = getIntent().getParcelableExtra("relaunch_intent");
-        if (target == null) return;
-
-        android.widget.Toast.makeText(this, "Adjusting the graphics for this game, restarting...", android.widget.Toast.LENGTH_LONG).show();
-        if (overlayController != null) overlayController.shutdown();
-        winHandler.stop();
-        if (environment != null) environment.stopEnvironmentComponents();
-        ForegroundService.stopSession(this);
-
-        Intent restart = new Intent(this, RestartActivity.class);
-        restart.putExtra(RestartActivity.EXTRA_PID, android.os.Process.myPid());
-        restart.putExtra(RestartActivity.EXTRA_TARGET, target);
-        startActivity(restart);
+        if (target == null) {
+            AnyPlayLog.write("Restart: no launch intent to restart with");
+            return;
+        }
+        try {
+            Intent restart = new Intent(this, RestartActivity.class);
+            restart.putExtra(RestartActivity.EXTRA_PID, android.os.Process.myPid());
+            restart.putExtra(RestartActivity.EXTRA_TARGET, target);
+            startActivity(restart);
+            AnyPlayLog.write("Restart: started");
+        }
+        catch (Exception e) {
+            AnyPlayLog.write("Restart failed: " + e);
+        }
     }
 
     private void exit() {
+        if (glFixStarted.get()) launchRestart();
         if (overlayController != null) overlayController.shutdown();
         winHandler.stop();
         if (environment != null) environment.stopEnvironmentComponents();
@@ -818,6 +822,8 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         touchpadView.setSensitivity(globalCursorSpeed);
         touchpadView.setMoveCursorToTouchpoint(preferences.getBoolean("move_cursor_to_touchpoint", false));
         touchpadView.setDirectTouch(true); // AnyPlay: tap where you want to click, no mouse cursor
+        // Wolf RPG reads the mouse button once per frame, so a very short click can be missed: hold it longer
+        if (getIntent().getBooleanExtra("is_wolf", false)) touchpadView.setDirectReleaseDelay(120);
         touchpadView.setFourFingersTapCallback(() -> {
             if (!drawerLayout.isDrawerOpen(GravityCompat.START)) drawerLayout.openDrawer(GravityCompat.START);
         });
