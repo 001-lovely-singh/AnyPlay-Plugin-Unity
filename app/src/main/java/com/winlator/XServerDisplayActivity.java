@@ -166,6 +166,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         boolean enableLogs = preferences.getBoolean("enable_wine_debug", false) || preferences.getInt("box64_logs", 0) >= 1;
         if (enableLogs) ProcessHelper.addDebugCallback(debugDialog = new DebugDialog(this));
         AnyPlayLog.attachToProcessOutput();
+        if (glFixWanted()) ProcessHelper.addDebugCallback(glErrorWatcher);
         Menu menu = navigationView.getMenu();
         menu.findItem(R.id.menu_item_logs).setVisible(enableLogs);
         navigationView.setNavigationItemSelectedListener(this);
@@ -467,6 +468,51 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         return preferences;
     }
 
+    // ---- Wolf RPG: automatic cnc-ddraw fix (see GraphicsFix) -------------------
+
+    private final java.util.concurrent.atomic.AtomicBoolean glFixStarted = new java.util.concurrent.atomic.AtomicBoolean(false);
+
+    /** Only a Wolf game that was started WITHOUT cnc-ddraw, by the plugin's own LaunchActivity, can be fixed this way. */
+    private boolean glFixWanted() {
+        Intent i = getIntent();
+        return i.hasExtra("relaunch_intent") && i.getBooleanExtra("is_wolf", false) && !i.getBooleanExtra("ddraw_fix_applied", false);
+    }
+
+    /** Looks at the Wine output for "no OpenGL" errors. */
+    private final com.winlator.core.Callback<String> glErrorWatcher = new com.winlator.core.Callback<String>() {
+        @Override
+        public void call(String line) {
+            if (line == null || glFixStarted.get()) return;
+            if (!line.contains("Failed to load libEGL") && !line.contains("Unable to activate OpenGL context")) return;
+            if (!glFixStarted.compareAndSet(false, true)) return;
+
+            GraphicsFix.markCncDdraw(XServerDisplayActivity.this, getIntent().getStringExtra("game_key"));
+            AnyPlayLog.write("No OpenGL for this Wolf game -> restarting it once with cnc-ddraw");
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    restartWithCncDdraw();
+                }
+            });
+        }
+    };
+
+    private void restartWithCncDdraw() {
+        Intent target = getIntent().getParcelableExtra("relaunch_intent");
+        if (target == null) return;
+
+        android.widget.Toast.makeText(this, "Adjusting the graphics for this game, restarting...", android.widget.Toast.LENGTH_LONG).show();
+        if (overlayController != null) overlayController.shutdown();
+        winHandler.stop();
+        if (environment != null) environment.stopEnvironmentComponents();
+        ForegroundService.stopSession(this);
+
+        Intent restart = new Intent(this, RestartActivity.class);
+        restart.putExtra(RestartActivity.EXTRA_PID, android.os.Process.myPid());
+        restart.putExtra(RestartActivity.EXTRA_TARGET, target);
+        startActivity(restart);
+    }
+
     private void exit() {
         if (overlayController != null) overlayController.shutdown();
         winHandler.stop();
@@ -666,7 +712,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
         boolean enableWineDebug = preferences.getBoolean("enable_wine_debug", false);
         String wineDebugChannels = preferences.getString("wine_debug_channels", SettingsFragment.DEFAULT_WINE_DEBUG_CHANNELS);
-        envVars.put("WINEDEBUG", enableWineDebug && !wineDebugChannels.isEmpty() ? "+"+wineDebugChannels.replace(",", ",+") : "-all");
+        envVars.put("WINEDEBUG", enableWineDebug && !wineDebugChannels.isEmpty() ? "+"+wineDebugChannels.replace(",", ",+") : (glFixWanted() ? "-all,err+wgl,err+winediag" : "-all"));
 
         FileUtils.clear(rootFS.getTmpDir());
 
@@ -682,6 +728,13 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             envVars.putAll(container.getEnvVars());
             if (shortcut != null) envVars.putAll(shortcut.getExtra("envVars"));
             if (!envVars.has("WINEESYNC")) envVars.put("WINEESYNC", "1");
+
+            // Japanese/Korean/Chinese exe names: Wine must use the matching ANSI code page,
+            // otherwise winhandler.exe gets "?" instead of the name and shows "Invalid name."
+            if (!envVars.has("LC_ALL")) {
+                String cjkLocale = getCjkLocaleForExecPath();
+                if (cjkLocale != null) envVars.put("LC_ALL", cjkLocale);
+            }
 
             guestProgramLauncherComponent.setBox64Preset(shortcut != null ? shortcut.getExtra("box64Preset", container.getBox64Preset()) : container.getBox64Preset());
         }
@@ -1121,6 +1174,21 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
     private boolean isGenerateWineprefix() {
         return getIntent().getBooleanExtra("generate_wineprefix", false);
+    }
+
+    private String getCjkLocaleForExecPath() {
+        String path = shortcut != null ? shortcut.path : getIntent().getStringExtra("exec_path");
+        if (path == null) return null;
+
+        boolean han = false;
+        for (int i = 0; i < path.length(); i++) {
+            char c = path.charAt(i);
+            if (c < 128) continue;
+            if ((c >= 0x3040 && c <= 0x30FF) || (c >= 0xFF66 && c <= 0xFF9F)) return "ja_JP.UTF-8"; // Hiragana, Katakana
+            if ((c >= 0xAC00 && c <= 0xD7AF) || (c >= 0x1100 && c <= 0x11FF)) return "ko_KR.UTF-8";  // Hangul
+            if (c >= 0x4E00 && c <= 0x9FFF) han = true;                                              // Kanji / Hanzi
+        }
+        return han ? "ja_JP.UTF-8" : null;
     }
 
     private String getWineStartCommand() {
