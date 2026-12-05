@@ -280,12 +280,13 @@ public class LaunchActivity extends AppCompatActivity {
         // The on-screen gamepad layout and the graphics fix are saved per game: the zip, or the game's folder.
         String gameKey = gameZip != null ? gameZip : (gameDirExtra != null ? gameDirExtra : gameDir.getPath());
         boolean isWolf = UnityZipExtractor.isWolfGameDir(gameDir);
-        // Wine's own ddraw needs OpenGL, which this rootfs lacks. Off for every game, until a game closes with
-        // "egl_init Failed to load libEGL.so.1": then XServerDisplayActivity flags it (GraphicsFix) and restarts it once.
-        // (launch.cfg: ddraw_wrapper=cnc-ddraw forces it for testing.)
-        boolean useCncDdraw = ddrawWrapper.equals("cnc-ddraw") || GraphicsFix.needsCncDdraw(this, gameKey);
+        // Wine's own ddraw (WineD3D) needs OpenGL, which this rootfs lacks. Off for every game, until a game closes with
+        // "egl_init Failed to load libEGL.so.1": then XServerDisplayActivity flags it (GraphicsFix) and restarts it once
+        // with the GDI renderer. (launch.cfg: ddraw_wrapper=cnc-ddraw forces cnc-ddraw, for testing only.)
+        boolean useCncDdraw = ddrawWrapper.equals("cnc-ddraw");
+        boolean useGdiRenderer = GraphicsFix.needsGdiRenderer(this, gameKey);
         if (useCncDdraw) dxConfig += (dxConfig.isEmpty() ? "" : ",") + "ddrawWrapper=cnc-ddraw";
-        AnyPlayLog.write("ddraw wrapper: " + (useCncDdraw ? "cnc-ddraw" : "default (wined3d)"));
+        AnyPlayLog.write("graphics: ddraw=" + (useCncDdraw ? "cnc-ddraw" : "wine") + " d3d renderer=" + (useGdiRenderer ? "gdi" : "default"));
         container.setDXWrapperConfig(dxConfig);
         container.saveData();
 
@@ -311,7 +312,8 @@ public class LaunchActivity extends AppCompatActivity {
         // For the automatic restart (see GraphicsFix / RestartActivity)
         intent.putExtra("relaunch_intent", new Intent(getIntent()));
         intent.putExtra("is_wolf", isWolf);
-        intent.putExtra("ddraw_fix_applied", useCncDdraw);
+        intent.putExtra("ddraw_fix_applied", useCncDdraw || useGdiRenderer);
+        intent.putExtra("force_gdi_renderer", useGdiRenderer);
         startActivity(intent);
         finish();
     }
