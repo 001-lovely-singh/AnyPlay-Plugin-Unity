@@ -298,6 +298,16 @@ public class LaunchActivity extends AppCompatActivity {
             preferences.edit().putBoolean("enable_wine_debug", true).putInt("box64_logs", 1).apply();
             AnyPlayLog.write("container=" + container.id + " driver=" + container.getGraphicsDriver()
                 + " screen=" + screenSize + " box64=" + box64Preset + " drives=" + drives);
+            // Which Vulkan version the phone's driver reports, and which DXVK that makes the container use
+            try {
+                int vk = com.winlator.core.GPUHelper.vkGetApiVersion();
+                String vulkanDriver = container.getGraphicsDriver().split(",")[0];
+                AnyPlayLog.write("vulkan api=" + com.winlator.core.GPUHelper.vkVersionMajor(vk) + "." + com.winlator.core.GPUHelper.vkVersionMinor(vk)
+                    + "." + com.winlator.core.GPUHelper.vkVersionPatch(vk) + " dxvk used=" + (dxvkVersion.isEmpty() ? com.winlator.core.DefaultVersion.DXVK(vulkanDriver) : dxvkVersion));
+            }
+            catch (Throwable t) {
+                AnyPlayLog.write("vulkan api: unknown (" + t + ")");
+            }
         }
 
         Intent intent = new Intent(this, XServerDisplayActivity.class);
