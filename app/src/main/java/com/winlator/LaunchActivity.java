@@ -127,6 +127,8 @@ public class LaunchActivity extends AppCompatActivity {
     private String ddrawWrapper = "";
     /** Debug only (launch.cfg env_vars=KEY=VALUE KEY2=VALUE): extra Wine environment variables for testing. */
     private String testEnv = "";
+    /** Debug only (launch.cfg no_locale=1): do not use the locale files, to compare start-up times. */
+    private boolean noLocale = false;
 
 
     /**
@@ -153,6 +155,7 @@ public class LaunchActivity extends AppCompatActivity {
         if ("0".equals(cfg.getProperty("thin_frame", "").trim())) thinWindowFrame = false;
         // launch.cfg: env_vars=WINEDEBUG=+file   and   log_filter=tatie  (only Wine lines with that text are logged)
         if (cfg.getProperty("env_vars") != null) testEnv = cfg.getProperty("env_vars").trim();
+        noLocale = "1".equals(cfg.getProperty("no_locale") != null ? cfg.getProperty("no_locale").trim() : "");
         AnyPlayLog.lineFilter = cfg.getProperty("log_filter") != null ? cfg.getProperty("log_filter").trim() : null;
         // Unity writes its own log into the game folder (G: is the game folder)
         if (!gameArgs.contains("-logFile")) gameArgs = (gameArgs + " -logFile F:/AnyPlay-Player.log").trim();
@@ -308,7 +311,7 @@ public class LaunchActivity extends AppCompatActivity {
         if (cjkLocale != null && (!localeVars.has("LC_ALL") || ours)) localeVars.put("LC_ALL", cjkLocale);
         else if (cjkLocale == null && ours) localeVars.remove("LC_ALL");
         // Real UTF-8 locale files for glibc (see WineLocale). Without them Wine reads Japanese file names as ASCII.
-        String locPath = WineLocale.install(this);
+        String locPath = noLocale ? null : WineLocale.install(this);
         if (locPath != null) localeVars.put("LOCPATH", locPath);
         else localeVars.remove("LOCPATH");
         container.setEnvVars(localeVars.toString());
