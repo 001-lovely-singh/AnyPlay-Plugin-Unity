@@ -243,7 +243,10 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         // A game started by the AnyPlay app (exec_path): keep the loading screen until its first frame.
         // Safety net: close it after 3 minutes anyway, so a game that never draws cannot trap the screen.
         waitForGameFrame = getIntent().hasExtra("exec_path");
-        if (waitForGameFrame) new Handler(Looper.getMainLooper()).postDelayed(() -> preloaderDialog.close(), 180000);
+        if (waitForGameFrame) new Handler(Looper.getMainLooper()).postDelayed(() -> {
+            if (preloaderDialog.isShowing()) AnyPlayLog.write("Loading screen: closed by the 3 minute safety timer (no game frame was seen)");
+            preloaderDialog.close();
+        }, 180000);
 
         inputControlsManager = new InputControlsManager(this);
         xServer = new XServer(this, screenInfo);
@@ -253,13 +256,16 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             @Override
             public void onUpdateWindowContent(Window window) {
                 if (window.id == frameRatingWindowId) frameRating.update();
+                if (AnyPlayLog.ENABLED) logWindowEvent("draw", window);
 
                 if (isGameDrawWindow(window)) {
-                    gameDrawCount.incrementAndGet();
+                    int draws = gameDrawCount.incrementAndGet();
+                    if (AnyPlayLog.ENABLED && (draws == 1 || draws == 10 || draws == 100 || draws == 1000)) AnyPlayLog.write("Game draw #" + draws + " (window " + window.id + ")");
 
                     // Game started by AnyPlay: the loading screen stays until the game draws its first frame.
                     if (!gameFrameShown && waitForGameFrame) {
                         gameFrameShown = true;
+                        AnyPlayLog.write("Loading screen: first game frame, closing");
                         preloaderDialog.closeOnUiThread();
                     }
                 }
@@ -267,6 +273,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
             @Override
             public void onMapWindow(Window window) {
+                if (AnyPlayLog.ENABLED) logWindowEvent("map", window);
                 if (!flags[0] && window.isRenderable() && !window.getClassName().isEmpty()) {
                     updateCursorVisibility();
                     if (!waitForGameFrame) preloaderDialog.closeOnUiThread();
@@ -603,6 +610,25 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     private boolean waitForGameFrame = false;
     private final java.util.concurrent.atomic.AtomicInteger gameDrawCount = new java.util.concurrent.atomic.AtomicInteger();
     private boolean gameFrameShown = false;
+
+    /** Debug (log.txt): the first events of each window, to see why the loading screen stays or closes. */
+    private final java.util.concurrent.ConcurrentHashMap<String, Integer> loggedWindowEvents = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private void logWindowEvent(String event, Window window) {
+        try {
+            String key = event + window.id;
+            Integer count = loggedWindowEvents.get(key);
+            int n = count == null ? 0 : count;
+            if (n >= (event.equals("map") ? 1 : 2) || loggedWindowEvents.size() > 60) return;
+            loggedWindowEvents.put(key, n + 1);
+            Window parent = window.getParent();
+            AnyPlayLog.write("Window " + event + ": id=" + window.id + " class=" + window.getClassName() + " name=" + window.getName()
+                + " size=" + window.getWidth() + "x" + window.getHeight() + " app=" + window.isApplicationWindow()
+                + " surface=" + window.isSurface() + " parentApp=" + (parent != null && parent.isApplicationWindow())
+                + " gameDraw=" + isGameDrawWindow(window));
+        }
+        catch (Throwable ignored) {}
+    }
 
     /** A window the game draws its frames into: its top-level window, or the surface window inside it. */
     private boolean isGameDrawWindow(Window window) {
