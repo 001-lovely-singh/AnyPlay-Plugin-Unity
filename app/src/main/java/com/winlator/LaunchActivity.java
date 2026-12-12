@@ -317,7 +317,6 @@ public class LaunchActivity extends AppCompatActivity {
         container.setEnvVars(localeVars.toString());
         AnyPlayLog.write("Locale files: " + (locPath != null ? locPath : "not available"));
         AnyPlayLog.write("Locale: " + (localeVars.has("LC_ALL") ? localeVars.get("LC_ALL") : "default"));
-        if (isWolf && AnyPlayLog.ENABLED) logWolfPictureFolder(gameDir);
         container.saveData();
 
         // Saves go to /storage/emulated/0/AnyPlay/Saves/<name>/ like in the main AnyPlay app (see SaveRedirector).
@@ -379,54 +378,6 @@ public class LaunchActivity extends AppCompatActivity {
             }
         }
         return han ? "ja_JP.UTF-8" : null;
-    }
-
-    /** Debug: writes the names inside Data/tatie to log.txt (with code points), to find out why a picture is "not found". */
-    private static void logWolfPictureFolder(File gameDir) {
-        try {
-            File data = null;
-            File[] top = gameDir.listFiles();
-            if (top != null) for (File f : top) if (f.isDirectory() && f.getName().equalsIgnoreCase("data")) data = f;
-            if (data == null) { AnyPlayLog.write("tatie check: no Data folder"); return; }
-            File tatie = null;
-            File[] inData = data.listFiles();
-            if (inData != null) for (File f : inData) if (f.isDirectory() && f.getName().equalsIgnoreCase("tatie")) tatie = f;
-            if (tatie == null) { AnyPlayLog.write("tatie check: no Data/tatie folder. Data has: " + (inData == null ? "?" : inData.length + " entries")); return; }
-            File[] pics = tatie.listFiles();
-            AnyPlayLog.write("tatie check: " + (pics == null ? "unreadable" : pics.length + " files"));
-            File test = new File(tatie, "\u4E3B\u4EBA\u516C\u7ACB\u3061\u7D75.png");
-            AnyPlayLog.write("tatie check: exact name exists = " + test.exists());
-            if (pics != null) {
-                for (int i = 0; i < pics.length && i < 12; i++) {
-                    String name = pics[i].getName();
-                    StringBuilder cps = new StringBuilder();
-                    for (int k = 0; k < name.length() && k < 12; k++) cps.append(String.format("%04X ", (int) name.charAt(k)));
-                    AnyPlayLog.write("tatie check: " + name + "  [" + cps.toString().trim() + "]");
-                }
-            }
-        }
-        catch (Throwable t) {
-            AnyPlayLog.write("tatie check failed: " + t);
-        }
-    }
-
-    /** Debug: puts the launch.cfg env_vars into the container, and removes the ones of the previous launch. */
-    private void applyTestEnv(Container container) {
-        SharedPreferences prefs = getSharedPreferences("anyplay_test_env", MODE_PRIVATE);
-        EnvVars envVars = new EnvVars(container.getEnvVars());
-        for (String key : prefs.getString("keys", "").split(" ")) if (!key.isEmpty()) envVars.remove(key);
-
-        StringBuilder keys = new StringBuilder();
-        if (AnyPlayLog.ENABLED && !testEnv.isEmpty()) {
-            EnvVars extra = new EnvVars(testEnv);
-            for (String key : extra) {
-                envVars.put(key, extra.get(key));
-                keys.append(key).append(' ');
-            }
-        }
-        prefs.edit().putString("keys", keys.toString().trim()).commit();
-        container.setEnvVars(envVars.toString());
-        if (keys.length() > 0) AnyPlayLog.write("Test env: " + testEnv);
     }
 
     private void setStatus(String text) {
