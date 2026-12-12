@@ -22,6 +22,9 @@ import java.io.PrintWriter;
 public final class AnyPlayLog {
     public static final boolean ENABLED = true;
 
+    /** Set from launch.cfg (log_filter). null = keep every line. */
+    public static volatile String lineFilter = null;
+
     private static final long MAX_BYTES = 20L * 1024 * 1024;
     private static PrintWriter writer;
     private static long written = 0;
@@ -30,6 +33,9 @@ public final class AnyPlayLog {
     private static final Callback<String> PROCESS_OUTPUT = new Callback<String>() {
         @Override
         public void call(String line) {
+            // launch.cfg log_filter=...: only Wine lines that contain the text (and errors) are kept, for very noisy debug channels
+            String filter = lineFilter;
+            if (filter != null && !filter.isEmpty() && line != null && !line.contains(filter) && !line.contains(":err:")) return;
             write(line);
         }
     };
