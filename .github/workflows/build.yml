@@ -72,12 +72,54 @@ jobs:
       - name: Patch assets for the new package name
         run: python3 tools/patch_assets.py app/src/main/assets com.winlator com.anyunity
 
-      # UTF-8 locale files for Wine (Japanese / Korean file names). Built with the same glibc version (2.39) as the rootfs.
+      # Tiny UTF-8 locales for Wine (Japanese / Korean file names). The rootfs has no locale files, so Wine reads Unix
+      # file names as ASCII. Only the name (ja_JP / ko_KR) and the UTF-8 codeset matter, so the content is minimal (~90 KB).
       - name: Build Japanese/Korean UTF-8 locales (locale.tzst)
         run: |
           sudo apt-get install -y locales
           mkdir -p /tmp/loc
-          for l in ja_JP ko_KR; do localedef --no-archive -c -i $l -f UTF-8 /tmp/loc/$l.utf8 || true; done
+          cat > /tmp/anyplay_locale_src <<'EOF'
+          comment_char %
+          escape_char /
+          LC_IDENTIFICATION
+          title "AnyPlay minimal UTF-8 locale"
+          revision "1.0"
+          END LC_IDENTIFICATION
+          LC_CTYPE
+          copy "POSIX"
+          END LC_CTYPE
+          LC_COLLATE
+          copy "POSIX"
+          END LC_COLLATE
+          LC_MONETARY
+          copy "POSIX"
+          END LC_MONETARY
+          LC_NUMERIC
+          copy "POSIX"
+          END LC_NUMERIC
+          LC_TIME
+          copy "POSIX"
+          END LC_TIME
+          LC_MESSAGES
+          copy "POSIX"
+          END LC_MESSAGES
+          LC_PAPER
+          copy "POSIX"
+          END LC_PAPER
+          LC_NAME
+          copy "POSIX"
+          END LC_NAME
+          LC_ADDRESS
+          copy "POSIX"
+          END LC_ADDRESS
+          LC_TELEPHONE
+          copy "POSIX"
+          END LC_TELEPHONE
+          LC_MEASUREMENT
+          copy "POSIX"
+          END LC_MEASUREMENT
+          EOF
+          for l in ja_JP ko_KR; do localedef --no-archive -c -i /tmp/anyplay_locale_src -f UTF-8 /tmp/loc/$l.utf8 || true; done
           test -f /tmp/loc/ja_JP.utf8/LC_CTYPE
           test -f /tmp/loc/ko_KR.utf8/LC_CTYPE
           tar --hard-dereference --owner=0 --group=0 --numeric-owner -C /tmp/loc -cf - ja_JP.utf8 ko_KR.utf8 | zstd -19 -q -o app/src/main/assets/locale.tzst
