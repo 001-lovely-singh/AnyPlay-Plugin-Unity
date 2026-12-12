@@ -16,7 +16,7 @@ import java.io.File;
  */
 public final class WineLocale {
     private static final String ASSET = "locale.tzst";
-    private static final String MARKER = ".anyplay-locale-v1";
+    private static final String MARKER = ".anyplay-locale-v2";
 
     private WineLocale() {}
 
