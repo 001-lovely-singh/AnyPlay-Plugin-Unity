@@ -290,7 +290,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
                 // Switch the game to full screen once (its own key), so the Windows title bar goes away.
                 String fullscreenKey = getIntent().getStringExtra("auto_fullscreen_key");
-                if (!autoF4Started && fullscreenKey != null && window.isApplicationWindow()) {
+                if (!autoF4Started && fullscreenKey != null && isGameAppWindow(window)) {
                     autoF4Started = true;
                     startAutoFullscreenF4(fullscreenKey);
                 }
@@ -623,19 +623,31 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             loggedWindowEvents.put(key, n + 1);
             Window parent = window.getParent();
             AnyPlayLog.write("Window " + event + ": id=" + window.id + " class=" + window.getClassName() + " name=" + window.getName()
-                + " size=" + window.getWidth() + "x" + window.getHeight() + " app=" + window.isApplicationWindow()
+                + " size=" + window.getWidth() + "x" + window.getHeight() + " app=" + window.isApplicationWindow() + " gameApp=" + isGameAppWindow(window)
                 + " surface=" + window.isSurface() + " parentApp=" + (parent != null && parent.isApplicationWindow())
                 + " gameDraw=" + isGameDrawWindow(window));
         }
         catch (Throwable ignored) {}
     }
 
+    /**
+     * The game's main window. Window.isApplicationWindow() also needs a window TITLE, but a game whose title is
+     * Japanese (Wolf RPG) arrives here with an EMPTY title, so the loading screen and the automatic full screen never
+     * found it. Such a window is accepted by its class name (the exe name) instead.
+     */
+    private boolean isGameAppWindow(Window window) {
+        if (window.isApplicationWindow()) return true;
+        if (window.isDesktopWindow() || !window.isRenderable()) return false;
+        String className = window.getClassName();
+        return className != null && !className.isEmpty() && window.getParent() == xServer.windowManager.rootWindow;
+    }
+
     /** A window the game draws its frames into: its top-level window, or the surface window inside it. */
     private boolean isGameDrawWindow(Window window) {
         if (window.getWidth() < ScreenInfo.MIN_WIDTH || window.getHeight() < ScreenInfo.MIN_HEIGHT) return false;
-        if (window.isApplicationWindow() || window.isSurface()) return true;
+        if (isGameAppWindow(window) || window.isSurface()) return true;
         Window parent = window.getParent();
-        return parent != null && parent.isApplicationWindow();
+        return parent != null && isGameAppWindow(parent);
     }
 
     /**
@@ -722,7 +734,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         long bestArea = 0;
         try (XLock lock = xServer.lock(XServer.Lockable.WINDOW_MANAGER)) {
             for (Window child : xServer.windowManager.rootWindow.getChildren()) {
-                if (!child.attributes.isMapped() || !child.isApplicationWindow() || child.isDesktopWindow()) continue;
+                if (!child.attributes.isMapped() || !isGameAppWindow(child) || child.isDesktopWindow()) continue;
                 long area = (long)child.getWidth() * child.getHeight();
                 if (area > bestArea) {
                     best = child;
