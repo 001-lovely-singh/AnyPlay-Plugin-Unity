@@ -380,6 +380,30 @@ public class LaunchActivity extends AppCompatActivity {
         return han ? "ja_JP.UTF-8" : null;
     }
 
+    /** Debug: puts the launch.cfg env_vars into the container, and removes the ones of the previous launch. */
+    private void applyTestEnv(Container container) {
+        try {
+            SharedPreferences prefs = getSharedPreferences("anyplay_test_env", MODE_PRIVATE);
+            EnvVars envVars = new EnvVars(container.getEnvVars());
+            for (String key : prefs.getString("keys", "").split(" ")) if (!key.isEmpty()) envVars.remove(key);
+
+            StringBuilder keys = new StringBuilder();
+            if (AnyPlayLog.ENABLED && !testEnv.isEmpty()) {
+                EnvVars extra = new EnvVars(testEnv);
+                for (String key : extra) {
+                    envVars.put(key, extra.get(key));
+                    keys.append(key).append(' ');
+                }
+            }
+            prefs.edit().putString("keys", keys.toString().trim()).commit();
+            container.setEnvVars(envVars.toString());
+            if (keys.length() > 0) AnyPlayLog.write("Test env: " + testEnv);
+        }
+        catch (Exception e) {
+            AnyPlayLog.write("Test env failed (use: env_vars=KEY=VALUE KEY2=VALUE): " + e);
+        }
+    }
+
     private void setStatus(String text) {
         if (statusView != null) statusView.setText(text);
     }
