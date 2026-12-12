@@ -72,6 +72,17 @@ jobs:
       - name: Patch assets for the new package name
         run: python3 tools/patch_assets.py app/src/main/assets com.winlator com.anyunity
 
+      # UTF-8 locale files for Wine (Japanese / Korean file names). Built with the same glibc version (2.39) as the rootfs.
+      - name: Build Japanese/Korean UTF-8 locales (locale.tzst)
+        run: |
+          sudo apt-get install -y locales
+          mkdir -p /tmp/loc
+          for l in ja_JP ko_KR; do localedef --no-archive -c -i $l -f UTF-8 /tmp/loc/$l.utf8 || true; done
+          test -f /tmp/loc/ja_JP.utf8/LC_CTYPE
+          test -f /tmp/loc/ko_KR.utf8/LC_CTYPE
+          tar --hard-dereference --owner=0 --group=0 --numeric-owner -C /tmp/loc -cf - ja_JP.utf8 ko_KR.utf8 | zstd -19 -q -o app/src/main/assets/locale.tzst
+          ls -l app/src/main/assets/locale.tzst
+
       # Unity 6 touch/mouse fix: a small Windows DLL that goes into the APK (see PointerFix.java).
       - name: Build Unity 6 pointer fix (version.dll)
         run: |
