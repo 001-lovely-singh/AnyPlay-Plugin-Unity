@@ -72,6 +72,15 @@ jobs:
       - name: Patch assets for the new package name
         run: python3 tools/patch_assets.py app/src/main/assets com.winlator com.anyunity
 
+      # Unity 6 touch/mouse fix: a small Windows DLL that goes into the APK (see PointerFix.java).
+      - name: Build Unity 6 pointer fix (version.dll)
+        run: |
+          sudo apt-get install -y gcc-mingw-w64-x86-64
+          mkdir -p app/src/main/assets/pointerfix
+          x86_64-w64-mingw32-gcc -shared -O2 -Wall -static-libgcc \
+            -o app/src/main/assets/pointerfix/version.dll \
+            tools/pointerfix/version_ptrfix.c tools/pointerfix/version.def -luser32
+
       - name: Build release APK
         run: ./gradlew assembleRelease --no-daemon --stacktrace
 
