@@ -24,6 +24,7 @@ import com.winlator.container.Container;
 import com.winlator.container.ContainerManager;
 import com.winlator.container.GraphicsDrivers;
 import com.winlator.core.AppUtils;
+import com.winlator.core.EnvVars;
 import com.winlator.xenvironment.RootFSInstaller;
 
 import org.json.JSONObject;
@@ -290,6 +291,18 @@ public class LaunchActivity extends AppCompatActivity {
         container.setDXWrapperConfig(dxConfig);
         // Unity 6 games: taps / mouse need a helper DLL with this Wine version (see PointerFix)
         PointerFix.apply(this, container, gameDir, new File(gamePath).getName());
+        // Wolf RPG games ask Windows for files with Japanese/Korean names (Data/tatie/....png). Wine only finds them when
+        // its ANSI code page matches, which it takes from LC_ALL. Only set when the game folder really has such file
+        // names: English-only games keep the default. The container is shared by all games, so our own value is removed
+        // again for other games.
+        String cjkLocale = isWolf ? detectFileNameLocale(gameDir, 0, new int[]{0}) : null;
+        EnvVars localeVars = new EnvVars(container.getEnvVars());
+        String current = localeVars.get("LC_ALL");
+        boolean ours = "ja_JP.UTF-8".equals(current) || "ko_KR.UTF-8".equals(current);
+        if (cjkLocale != null && (!localeVars.has("LC_ALL") || ours)) localeVars.put("LC_ALL", cjkLocale);
+        else if (cjkLocale == null && ours) localeVars.remove("LC_ALL");
+        container.setEnvVars(localeVars.toString());
+        AnyPlayLog.write("Locale: " + (localeVars.has("LC_ALL") ? localeVars.get("LC_ALL") : "default"));
         container.saveData();
 
         // Saves go to /storage/emulated/0/AnyPlay/Saves/<name>/ like in the main AnyPlay app (see SaveRedirector).
@@ -328,6 +341,29 @@ public class LaunchActivity extends AppCompatActivity {
         intent.putExtra("force_gdi_renderer", useGdiRenderer);
         startActivity(intent);
         finish();
+    }
+
+    /** Looks at the file names inside the game folder (up to 3 levels, max 20000 entries): ja_JP / ko_KR if some are Japanese / Korean, else null. */
+    private static String detectFileNameLocale(File dir, int depth, int[] counter) {
+        File[] files = dir.listFiles();
+        if (files == null) return null;
+        boolean han = false;
+        for (File f : files) {
+            if (++counter[0] > 20000) break;
+            String n = f.getName();
+            for (int i = 0; i < n.length(); i++) {
+                char c = n.charAt(i);
+                if (c < 128) continue;
+                if ((c >= 0x3040 && c <= 0x30FF) || (c >= 0xFF66 && c <= 0xFF9F)) return "ja_JP.UTF-8";
+                if ((c >= 0xAC00 && c <= 0xD7AF) || (c >= 0x1100 && c <= 0x11FF)) return "ko_KR.UTF-8";
+                if (c >= 0x4E00 && c <= 0x9FFF) han = true;
+            }
+            if (f.isDirectory() && depth < 3) {
+                String sub = detectFileNameLocale(f, depth + 1, counter);
+                if (sub != null) return sub;
+            }
+        }
+        return han ? "ja_JP.UTF-8" : null;
     }
 
     private void setStatus(String text) {
