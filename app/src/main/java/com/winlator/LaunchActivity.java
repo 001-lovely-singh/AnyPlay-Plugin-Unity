@@ -288,6 +288,8 @@ public class LaunchActivity extends AppCompatActivity {
         if (useCncDdraw) dxConfig += (dxConfig.isEmpty() ? "" : ",") + "ddrawWrapper=cnc-ddraw";
         AnyPlayLog.write("graphics: ddraw=" + (useCncDdraw ? "cnc-ddraw" : "wine") + " d3d renderer=" + (useGdiRenderer ? "gdi" : "default"));
         container.setDXWrapperConfig(dxConfig);
+        // Unity 6 games: taps / mouse need a helper DLL with this Wine version (see PointerFix)
+        PointerFix.apply(this, container, gameDir, new File(gamePath).getName());
         container.saveData();
 
         // Saves go to /storage/emulated/0/AnyPlay/Saves/<name>/ like in the main AnyPlay app (see SaveRedirector).
