@@ -307,7 +307,12 @@ public class LaunchActivity extends AppCompatActivity {
         boolean ours = "ja_JP.UTF-8".equals(current) || "ko_KR.UTF-8".equals(current);
         if (cjkLocale != null && (!localeVars.has("LC_ALL") || ours)) localeVars.put("LC_ALL", cjkLocale);
         else if (cjkLocale == null && ours) localeVars.remove("LC_ALL");
+        // Real UTF-8 locale files for glibc (see WineLocale). Without them Wine reads Japanese file names as ASCII.
+        String locPath = WineLocale.install(this);
+        if (locPath != null) localeVars.put("LOCPATH", locPath);
+        else localeVars.remove("LOCPATH");
         container.setEnvVars(localeVars.toString());
+        AnyPlayLog.write("Locale files: " + (locPath != null ? locPath : "not available"));
         AnyPlayLog.write("Locale: " + (localeVars.has("LC_ALL") ? localeVars.get("LC_ALL") : "default"));
         if (isWolf && AnyPlayLog.ENABLED) logWolfPictureFolder(gameDir);
         container.saveData();
