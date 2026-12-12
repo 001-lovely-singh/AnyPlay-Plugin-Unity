@@ -125,6 +125,8 @@ public class LaunchActivity extends AppCompatActivity {
 
     private String dxvkVersion = "";
     private String ddrawWrapper = "";
+    /** Debug only (launch.cfg env_vars=KEY=VALUE KEY2=VALUE): extra Wine environment variables for testing. */
+    private String testEnv = "";
 
 
     /**
@@ -149,6 +151,9 @@ public class LaunchActivity extends AppCompatActivity {
         if ("0".equals(cfg.getProperty("auto_fullscreen", "").trim()) || "0".equals(cfg.getProperty("auto_f4", "").trim())) autoFullscreen = false;
         // launch.cfg: thin_frame=0 keeps the normal Windows title bar / border
         if ("0".equals(cfg.getProperty("thin_frame", "").trim())) thinWindowFrame = false;
+        // launch.cfg: env_vars=WINEDEBUG=+file   and   log_filter=tatie  (only Wine lines with that text are logged)
+        if (cfg.getProperty("env_vars") != null) testEnv = cfg.getProperty("env_vars").trim();
+        AnyPlayLog.lineFilter = cfg.getProperty("log_filter") != null ? cfg.getProperty("log_filter").trim() : null;
         // Unity writes its own log into the game folder (G: is the game folder)
         if (!gameArgs.contains("-logFile")) gameArgs = (gameArgs + " -logFile F:/AnyPlay-Player.log").trim();
         AnyPlayLog.write("test config: args=" + gameArgs + " screen=" + screenSize + " box64=" + box64Preset + " dxvk=" + (dxvkVersion.isEmpty() ? "default" : dxvkVersion) + " ddraw=" + (ddrawWrapper.isEmpty() ? "default" : ddrawWrapper));
@@ -289,6 +294,7 @@ public class LaunchActivity extends AppCompatActivity {
         if (useCncDdraw) dxConfig += (dxConfig.isEmpty() ? "" : ",") + "ddrawWrapper=cnc-ddraw";
         AnyPlayLog.write("graphics: ddraw=" + (useCncDdraw ? "cnc-ddraw" : "wine") + " d3d renderer=" + (useGdiRenderer ? "gdi" : "default"));
         container.setDXWrapperConfig(dxConfig);
+        applyTestEnv(container);
         // Unity 6 games: taps / mouse need a helper DLL with this Wine version (see PointerFix)
         PointerFix.apply(this, container, gameDir, new File(gamePath).getName());
         // Wolf RPG games ask Windows for files with Japanese/Korean names (Data/tatie/....png). Wine only finds them when
@@ -303,6 +309,7 @@ public class LaunchActivity extends AppCompatActivity {
         else if (cjkLocale == null && ours) localeVars.remove("LC_ALL");
         container.setEnvVars(localeVars.toString());
         AnyPlayLog.write("Locale: " + (localeVars.has("LC_ALL") ? localeVars.get("LC_ALL") : "default"));
+        if (isWolf && AnyPlayLog.ENABLED) logWolfPictureFolder(gameDir);
         container.saveData();
 
         // Saves go to /storage/emulated/0/AnyPlay/Saves/<name>/ like in the main AnyPlay app (see SaveRedirector).
@@ -364,6 +371,54 @@ public class LaunchActivity extends AppCompatActivity {
             }
         }
         return han ? "ja_JP.UTF-8" : null;
+    }
+
+    /** Debug: writes the names inside Data/tatie to log.txt (with code points), to find out why a picture is "not found". */
+    private static void logWolfPictureFolder(File gameDir) {
+        try {
+            File data = null;
+            File[] top = gameDir.listFiles();
+            if (top != null) for (File f : top) if (f.isDirectory() && f.getName().equalsIgnoreCase("data")) data = f;
+            if (data == null) { AnyPlayLog.write("tatie check: no Data folder"); return; }
+            File tatie = null;
+            File[] inData = data.listFiles();
+            if (inData != null) for (File f : inData) if (f.isDirectory() && f.getName().equalsIgnoreCase("tatie")) tatie = f;
+            if (tatie == null) { AnyPlayLog.write("tatie check: no Data/tatie folder. Data has: " + (inData == null ? "?" : inData.length + " entries")); return; }
+            File[] pics = tatie.listFiles();
+            AnyPlayLog.write("tatie check: " + (pics == null ? "unreadable" : pics.length + " files"));
+            File test = new File(tatie, "\u4E3B\u4EBA\u516C\u7ACB\u3061\u7D75.png");
+            AnyPlayLog.write("tatie check: exact name exists = " + test.exists());
+            if (pics != null) {
+                for (int i = 0; i < pics.length && i < 12; i++) {
+                    String name = pics[i].getName();
+                    StringBuilder cps = new StringBuilder();
+                    for (int k = 0; k < name.length() && k < 12; k++) cps.append(String.format("%04X ", (int) name.charAt(k)));
+                    AnyPlayLog.write("tatie check: " + name + "  [" + cps.toString().trim() + "]");
+                }
+            }
+        }
+        catch (Throwable t) {
+            AnyPlayLog.write("tatie check failed: " + t);
+        }
+    }
+
+    /** Debug: puts the launch.cfg env_vars into the container, and removes the ones of the previous launch. */
+    private void applyTestEnv(Container container) {
+        SharedPreferences prefs = getSharedPreferences("anyplay_test_env", MODE_PRIVATE);
+        EnvVars envVars = new EnvVars(container.getEnvVars());
+        for (String key : prefs.getString("keys", "").split(" ")) if (!key.isEmpty()) envVars.remove(key);
+
+        StringBuilder keys = new StringBuilder();
+        if (AnyPlayLog.ENABLED && !testEnv.isEmpty()) {
+            EnvVars extra = new EnvVars(testEnv);
+            for (String key : extra) {
+                envVars.put(key, extra.get(key));
+                keys.append(key).append(' ');
+            }
+        }
+        prefs.edit().putString("keys", keys.toString().trim()).commit();
+        container.setEnvVars(envVars.toString());
+        if (keys.length() > 0) AnyPlayLog.write("Test env: " + testEnv);
     }
 
     private void setStatus(String text) {
