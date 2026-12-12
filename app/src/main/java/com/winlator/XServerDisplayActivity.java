@@ -625,6 +625,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             AnyPlayLog.write("Window " + event + ": id=" + window.id + " class=" + window.getClassName() + " name=" + window.getName()
                 + " size=" + window.getWidth() + "x" + window.getHeight() + " app=" + window.isApplicationWindow() + " gameApp=" + isGameAppWindow(window)
                 + " surface=" + window.isSurface() + " parentApp=" + (parent != null && parent.isApplicationWindow())
+                + " parent=" + (parent == null ? "none" : parent.id + "/" + parent.getClassName())
                 + " gameDraw=" + isGameDrawWindow(window));
         }
         catch (Throwable ignored) {}
@@ -639,7 +640,9 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         if (window.isApplicationWindow()) return true;
         if (window.isDesktopWindow() || !window.isRenderable()) return false;
         String className = window.getClassName();
-        return className != null && !className.isEmpty() && window.getParent() == xServer.windowManager.rootWindow;
+        // Only top-level windows carry a class (WM_CLASS = the exe name). The game window is a child of the root window
+        // or, with the Wine virtual desktop we start, of the desktop window, so the parent is not checked.
+        return className != null && !className.isEmpty();
     }
 
     /** A window the game draws its frames into: its top-level window, or the surface window inside it. */
@@ -733,7 +736,12 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         Window best = null;
         long bestArea = 0;
         try (XLock lock = xServer.lock(XServer.Lockable.WINDOW_MANAGER)) {
+            java.util.ArrayList<Window> candidates = new java.util.ArrayList<>();
             for (Window child : xServer.windowManager.rootWindow.getChildren()) {
+                candidates.add(child);
+                if (child.isDesktopWindow()) candidates.addAll(child.getChildren());
+            }
+            for (Window child : candidates) {
                 if (!child.attributes.isMapped() || !isGameAppWindow(child) || child.isDesktopWindow()) continue;
                 long area = (long)child.getWidth() * child.getHeight();
                 if (area > bestArea) {
