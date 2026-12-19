@@ -382,7 +382,22 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     private Handler ramLogHandler;
     private Runnable ramLogTask;
 
-    /** Debug only: every 10 s the log gets the free RAM of the phone and the RAM used by the app + Wine + Box64. */
+    /** Debug only: value of one line of /proc/meminfo in MB (0 when missing). */
+    private static long memInfoMb(java.util.List<String> lines, String key) {
+        for (String line : lines) {
+            if (line.startsWith(key + ":")) {
+                try { return Long.parseLong(line.substring(key.length() + 1).trim().split("\\s+")[0]) / 1024; }
+                catch (Exception e) { return 0; }
+            }
+        }
+        return 0;
+    }
+
+    /**
+     * Debug only: every 10 s the log gets the RAM state of the phone, the RAM of the 3 biggest processes of the app
+     * (app, Wine, Box64) split into anonymous / file / shared, the graphics memory of the app, and the battery temperature.
+     * The log is forced onto the storage each time, so the last lines survive when the phone switches off.
+     */
     private void startRamLog() {
         ramLogHandler = new Handler(Looper.getMainLooper());
         final int myUid = android.os.Process.myUid();
@@ -394,23 +409,77 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                         android.app.ActivityManager am = (android.app.ActivityManager)getSystemService(Context.ACTIVITY_SERVICE);
                         android.app.ActivityManager.MemoryInfo info = new android.app.ActivityManager.MemoryInfo();
                         am.getMemoryInfo(info);
-                        long usedKb = 0;
+
+                        // Every process of this app: name + RAM split (anonymous / file / shared), in MB
+                        long totalKb = 0;
+                        java.util.ArrayList<long[]> rows = new java.util.ArrayList<>();
+                        java.util.ArrayList<String> names = new java.util.ArrayList<>();
                         File[] procs = new File("/proc").listFiles();
                         if (procs != null) for (File proc : procs) {
                             if (!proc.getName().matches("\\d+")) continue;
                             try {
                                 int uid = -1;
-                                long rss = 0;
+                                long rss = 0, anon = 0, file = 0, shmem = 0;
                                 for (String line : FileUtils.readLines(new File(proc, "status"))) {
                                     if (line.startsWith("Uid:")) uid = Integer.parseInt(line.substring(4).trim().split("\\s+")[0]);
                                     else if (line.startsWith("VmRSS:")) rss = Long.parseLong(line.substring(6).trim().split("\\s+")[0]);
+                                    else if (line.startsWith("RssAnon:")) anon = Long.parseLong(line.substring(8).trim().split("\\s+")[0]);
+                                    else if (line.startsWith("RssFile:")) file = Long.parseLong(line.substring(8).trim().split("\\s+")[0]);
+                                    else if (line.startsWith("RssShmem:")) shmem = Long.parseLong(line.substring(9).trim().split("\\s+")[0]);
                                 }
-                                if (uid == myUid) usedKb += rss;
+                                if (uid != myUid) continue;
+                                totalKb += rss;
+                                String name = "?";
+                                try {
+                                    name = FileUtils.readString(new File(proc, "cmdline")).replace('\0', ' ').trim();
+                                    name = name.substring(name.lastIndexOf('/') + 1);
+                                    name = name.substring(name.lastIndexOf('\\') + 1);
+                                    if (name.length() > 18) name = name.substring(0, 18);
+                                } catch (Exception ignored) {}
+                                rows.add(new long[]{rss, anon, file, shmem});
+                                names.add(name);
                             }
                             catch (Exception ignored) {}
                         }
+                        StringBuilder top = new StringBuilder();
+                        for (int n = 0; n < 3 && !rows.isEmpty(); n++) {
+                            int best = 0;
+                            for (int i = 1; i < rows.size(); i++) if (rows.get(i)[0] > rows.get(best)[0]) best = i;
+                            long[] r = rows.remove(best);
+                            top.append(n > 0 ? " | " : "").append(names.remove(best)).append(" ").append(r[0] / 1024)
+                                .append("MB (anon ").append(r[1] / 1024).append(" file ").append(r[2] / 1024).append(" shm ").append(r[3] / 1024).append(")");
+                        }
+
+                        // Whole phone: swap (zram) in use, shared memory (graphics buffers), reclaimable cache
+                        java.util.List<String> mem = FileUtils.readLines(new File("/proc/meminfo"));
+                        long swapUsed = memInfoMb(mem, "SwapTotal") - memInfoMb(mem, "SwapFree");
+
+                        // Graphics memory of the app process itself (what Android counts for it)
+                        String graphics = "?";
+                        try {
+                            android.os.Debug.MemoryInfo dbg = new android.os.Debug.MemoryInfo();
+                            android.os.Debug.getMemoryInfo(dbg);
+                            String g = dbg.getMemoryStat("summary.graphics");
+                            if (g != null) graphics = (Long.parseLong(g) / 1024) + "MB";
+                        } catch (Exception ignored) {}
+
+                        // Battery temperature: a hot phone can switch itself off
+                        String temp = "?";
+                        try {
+                            Intent battery = registerReceiver(null, new android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+                            if (battery != null) temp = (battery.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, 0) / 10.0) + "C";
+                            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                                android.os.PowerManager pm = (android.os.PowerManager)getSystemService(Context.POWER_SERVICE);
+                                temp += " thermal=" + pm.getCurrentThermalStatus();
+                            }
+                        } catch (Exception ignored) {}
+
                         AnyPlayLog.write("RAM: phone free=" + (info.availMem / 1048576) + " MB" + (info.lowMemory ? " (LOW)" : "")
-                            + ", game total=" + (usedKb / 1024) + " MB, draws=" + gameDrawCount.get());
+                            + ", game total=" + (totalKb / 1024) + " MB, draws=" + gameDrawCount.get());
+                        AnyPlayLog.write("RAM+: swap used=" + swapUsed + " MB, shmem=" + memInfoMb(mem, "Shmem") + " MB, cached=" + memInfoMb(mem, "Cached")
+                            + " MB, app graphics=" + graphics + ", battery=" + temp);
+                        AnyPlayLog.write("RAM top: " + top);
+                        AnyPlayLog.sync();
                     }
                     catch (Exception ignored) {}
                 }).start();
