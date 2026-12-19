@@ -383,7 +383,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     private Runnable ramLogTask;
     private int ramLogTick = 0;
     private static final java.util.regex.Pattern SMAPS_HEADER =
-        java.util.regex.Pattern.compile("^[0-9a-f]+-[0-9a-f]+\\s+(\\S+)\\s+\\S+\\s+\\S+\\s+\\S+\\s*(.*)$");
+        java.util.regex.Pattern.compile("^([0-9a-f]+)-[0-9a-f]+\\s+(\\S+)\\s+\\S+\\s+\\S+\\s+\\S+\\s*(.*)$");
 
     /** Debug only: value of one line of /proc/meminfo in MB (0 when missing). */
     private static long memInfoMb(java.util.List<String> lines, String key) {
@@ -405,9 +405,13 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             while ((line = reader.readLine()) != null) {
                 java.util.regex.Matcher m = SMAPS_HEADER.matcher(line);
                 if (m.matches()) {
-                    String perms = m.group(1);
-                    String path = m.group(2).trim();
-                    if (path.isEmpty()) path = (perms.length() > 2 && perms.charAt(2) == 'x') ? "[anon exec]" : "[anon]";
+                    String perms = m.group(2);
+                    String path = m.group(3).trim();
+                    if (path.isEmpty()) {
+                        // Under 4 GB = memory of the 32-bit game itself, above = memory of Box64 / Wine (JIT code, tables)
+                        boolean low = m.group(1).length() <= 8;
+                        path = ((perms.length() > 2 && perms.charAt(2) == 'x') ? "[anon exec" : "[anon") + (low ? " <4GB]" : " >4GB]");
+                    }
                     else if (path.length() > 40) path = "..." + path.substring(path.length() - 37);
                     key = path;
                 }
