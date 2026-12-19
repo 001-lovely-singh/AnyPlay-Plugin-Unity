@@ -249,6 +249,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         }, 180000);
 
         inputControlsManager = new InputControlsManager(this);
+        if (AnyPlayLog.ENABLED) startRamLog();
         xServer = new XServer(this, screenInfo);
         xServer.setWinHandler(winHandler);
         final boolean[] flags = {false, shortcut != null || getIntent().hasExtra("exec_path")};
@@ -378,8 +379,50 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         ForegroundService.setPipMode(isInPictureInPictureMode);
     }
 
+    private Handler ramLogHandler;
+    private Runnable ramLogTask;
+
+    /** Debug only: every 10 s the log gets the free RAM of the phone and the RAM used by the app + Wine + Box64. */
+    private void startRamLog() {
+        ramLogHandler = new Handler(Looper.getMainLooper());
+        final int myUid = android.os.Process.myUid();
+        ramLogTask = new Runnable() {
+            @Override
+            public void run() {
+                new Thread(() -> {
+                    try {
+                        android.app.ActivityManager am = (android.app.ActivityManager)getSystemService(Context.ACTIVITY_SERVICE);
+                        android.app.ActivityManager.MemoryInfo info = new android.app.ActivityManager.MemoryInfo();
+                        am.getMemoryInfo(info);
+                        long usedKb = 0;
+                        File[] procs = new File("/proc").listFiles();
+                        if (procs != null) for (File proc : procs) {
+                            if (!proc.getName().matches("\\d+")) continue;
+                            try {
+                                int uid = -1;
+                                long rss = 0;
+                                for (String line : FileUtils.readLines(new File(proc, "status"))) {
+                                    if (line.startsWith("Uid:")) uid = Integer.parseInt(line.substring(4).trim().split("\\s+")[0]);
+                                    else if (line.startsWith("VmRSS:")) rss = Long.parseLong(line.substring(6).trim().split("\\s+")[0]);
+                                }
+                                if (uid == myUid) usedKb += rss;
+                            }
+                            catch (Exception ignored) {}
+                        }
+                        AnyPlayLog.write("RAM: phone free=" + (info.availMem / 1048576) + " MB" + (info.lowMemory ? " (LOW)" : "")
+                            + ", game total=" + (usedKb / 1024) + " MB, draws=" + gameDrawCount.get());
+                    }
+                    catch (Exception ignored) {}
+                }).start();
+                ramLogHandler.postDelayed(this, 10000);
+            }
+        };
+        ramLogHandler.postDelayed(ramLogTask, 10000);
+    }
+
     @Override
     protected void onDestroy() {
+        if (ramLogHandler != null && ramLogTask != null) ramLogHandler.removeCallbacks(ramLogTask);
         winHandler.stop();
         if (environment != null) environment.stopEnvironmentComponents();
         ForegroundService.stopSession(this);
