@@ -1,6 +1,8 @@
 package com.winlator;
 
 import android.Manifest;
+import android.app.ActivityManager;
+import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
@@ -129,6 +131,8 @@ public class LaunchActivity extends AppCompatActivity {
     private String testEnv = "";
     /** Debug only (launch.cfg no_locale=1): do not use the locale files, to compare start-up times. */
     private boolean noLocale = false;
+    /** Debug only (launch.cfg memory_cap_mb=N): -1 = automatic (default), 0 = no limit, N = fixed limit in MB. */
+    private int memoryCapMb = -1;
 
 
     /**
@@ -149,6 +153,7 @@ public class LaunchActivity extends AppCompatActivity {
         if (cfg.getProperty("box64_preset") != null && !cfg.getProperty("box64_preset").trim().isEmpty()) box64Preset = cfg.getProperty("box64_preset").trim();
         if (cfg.getProperty("dxvk_version") != null) dxvkVersion = cfg.getProperty("dxvk_version").trim();
         if (cfg.getProperty("ddraw_wrapper") != null) ddrawWrapper = cfg.getProperty("ddraw_wrapper").trim();
+        if (cfg.getProperty("memory_cap_mb") != null && cfg.getProperty("memory_cap_mb").trim().matches("\\d{1,5}")) memoryCapMb = Integer.parseInt(cfg.getProperty("memory_cap_mb").trim());
         // launch.cfg: auto_fullscreen=0 (or the old auto_f4=0) turns the automatic full screen key off
         if ("0".equals(cfg.getProperty("auto_fullscreen", "").trim()) || "0".equals(cfg.getProperty("auto_f4", "").trim())) autoFullscreen = false;
         // launch.cfg: thin_frame=0 keeps the normal Windows title bar / border
@@ -264,6 +269,32 @@ public class LaunchActivity extends AppCompatActivity {
         }
     }
 
+    /**
+     * How much video memory (MB) the game may see. Based on the phone's RAM, and lower when many other apps are open.
+     * Returns 0 for "no limit".
+     */
+    private int getMemoryCapMb() {
+        if (memoryCapMb >= 0) return memoryCapMb;
+        try {
+            ActivityManager am = (ActivityManager)getSystemService(Context.ACTIVITY_SERVICE);
+            ActivityManager.MemoryInfo info = new ActivityManager.MemoryInfo();
+            am.getMemoryInfo(info);
+            long totalMb = info.totalMem / (1024 * 1024);
+            long availMb = info.availMem / (1024 * 1024);
+            // Android reports a bit less than the printed size (an 8 GB phone shows about 7.4 GB)
+            int cap = totalMb < 4500 ? 768 : totalMb < 6500 ? 1536 : totalMb < 9000 ? 2048 : 3072;
+            long byFree = availMb * 60 / 100;
+            if (byFree < cap) cap = (int)Math.max(512, byFree);
+            cap = cap / 64 * 64;
+            AnyPlayLog.write("RAM total=" + totalMb + " MB, free=" + availMb + " MB");
+            return cap;
+        }
+        catch (Exception e) {
+            Log.e(TAG, "Couldn't read the RAM size", e);
+            return 0;
+        }
+    }
+
     private void launchGame(Container container) {
         if (container == null) {
             Toast.makeText(this, "Couldn't create the game container.", Toast.LENGTH_LONG).show();
@@ -296,6 +327,20 @@ public class LaunchActivity extends AppCompatActivity {
         boolean useGdiRenderer = GraphicsFix.needsGdiRenderer(this, gameKey);
         if (useCncDdraw) dxConfig += (dxConfig.isEmpty() ? "" : ",") + "ddrawWrapper=cnc-ddraw";
         AnyPlayLog.write("graphics: ddraw=" + (useCncDdraw ? "cnc-ddraw" : "wine") + " d3d renderer=" + (useGdiRenderer ? "gdi" : "default"));
+        // RAM limit: on a phone the GPU memory is the normal RAM. Without a limit the game is told it can use most of the
+        // RAM as video memory, loads far too many textures and Android kills the game. Wolf RPG games are 2D: no limit.
+        int capMb = isWolf ? 0 : getMemoryCapMb();
+        if (capMb > 0) {
+            dxConfig += (dxConfig.isEmpty() ? "" : ",") + "maxDeviceMemory=" + capMb;
+            String vulkanDriver = container.getGraphicsDriver().split(",")[0];
+            String driverConfig = "maxDeviceMemory=" + capMb;
+            // Vortek only: a config that is not empty also turns off its async shader compiling unless it is set again
+            if (GraphicsDrivers.VORTEK.equals(vulkanDriver)) driverConfig += ",asyncPipelineCreation=1";
+            // "|" = first part is for the Vulkan driver, second part (empty) for the OpenGL driver
+            container.setGraphicsDriverConfig(driverConfig + "|");
+        }
+        else container.setGraphicsDriverConfig("");
+        AnyPlayLog.write("memory cap: " + (capMb > 0 ? capMb + " MB" : "off"));
         container.setDXWrapperConfig(dxConfig);
         applyTestEnv(container);
         // Unity 6 games: taps / mouse need a helper DLL with this Wine version (see PointerFix)
