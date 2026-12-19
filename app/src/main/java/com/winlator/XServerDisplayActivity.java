@@ -381,6 +381,9 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
     private Handler ramLogHandler;
     private Runnable ramLogTask;
+    private int ramLogTick = 0;
+    private static final java.util.regex.Pattern SMAPS_HEADER =
+        java.util.regex.Pattern.compile("^[0-9a-f]+-[0-9a-f]+\\s+(\\S+)\\s+\\S+\\s+\\S+\\s+\\S+\\s*(.*)$");
 
     /** Debug only: value of one line of /proc/meminfo in MB (0 when missing). */
     private static long memInfoMb(java.util.List<String> lines, String key) {
@@ -393,9 +396,47 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         return 0;
     }
 
+    /** Debug only: what a process holds in RAM and in swap, grouped by what the memory is (file name, [anon], [anon exec] ...). */
+    private static String smapsSummary(int pid) {
+        java.util.HashMap<String, long[]> groups = new java.util.HashMap<>();
+        try (java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.FileReader("/proc/" + pid + "/smaps"))) {
+            String key = "?";
+            String line;
+            while ((line = reader.readLine()) != null) {
+                java.util.regex.Matcher m = SMAPS_HEADER.matcher(line);
+                if (m.matches()) {
+                    String perms = m.group(1);
+                    String path = m.group(2).trim();
+                    if (path.isEmpty()) path = (perms.length() > 2 && perms.charAt(2) == 'x') ? "[anon exec]" : "[anon]";
+                    else if (path.length() > 40) path = "..." + path.substring(path.length() - 37);
+                    key = path;
+                }
+                else if (line.startsWith("Rss:") || line.startsWith("Swap:")) {
+                    long kb = Long.parseLong(line.substring(line.indexOf(':') + 1).trim().split("\\s+")[0]);
+                    long[] g = groups.get(key);
+                    if (g == null) { g = new long[2]; groups.put(key, g); }
+                    g[line.startsWith("Rss:") ? 0 : 1] += kb;
+                }
+            }
+        }
+        catch (Exception e) { return "not readable (" + e.getClass().getSimpleName() + ")"; }
+
+        StringBuilder out = new StringBuilder();
+        for (int n = 0; n < 6 && !groups.isEmpty(); n++) {
+            String best = null;
+            for (java.util.Map.Entry<String, long[]> e : groups.entrySet()) {
+                if (best == null || e.getValue()[0] + e.getValue()[1] > groups.get(best)[0] + groups.get(best)[1]) best = e.getKey();
+            }
+            long[] g = groups.remove(best);
+            out.append(n > 0 ? " | " : "").append(best).append(" ram ").append(g[0] / 1024).append("MB swap ").append(g[1] / 1024).append("MB");
+        }
+        return out.toString();
+    }
+
     /**
      * Debug only: every 10 s the log gets the RAM state of the phone, the RAM of the 3 biggest processes of the app
      * (app, Wine, Box64) split into anonymous / file / shared, the graphics memory of the app, and the battery temperature.
+     * Every 30 s it also shows what the biggest process holds (RAM and swap, by kind of memory).
      * The log is forced onto the storage each time, so the last lines survive when the phone switches off.
      */
     private void startRamLog() {
@@ -404,6 +445,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         ramLogTask = new Runnable() {
             @Override
             public void run() {
+                final int tick = ramLogTick++;
                 new Thread(() -> {
                     try {
                         android.app.ActivityManager am = (android.app.ActivityManager)getSystemService(Context.ACTIVITY_SERVICE);
@@ -429,30 +471,35 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                                 }
                                 if (uid != myUid) continue;
                                 totalKb += rss;
+                                // The .exe in the command line (GamePro.exe), else the first word
                                 String name = "?";
                                 try {
-                                    name = FileUtils.readString(new File(proc, "cmdline")).replace('\0', ' ').trim();
-                                    name = name.substring(name.lastIndexOf('/') + 1);
-                                    name = name.substring(name.lastIndexOf('\\') + 1);
-                                    if (name.length() > 18) name = name.substring(0, 18);
+                                    String[] words = FileUtils.readString(new File(proc, "cmdline")).replace('\0', ' ').trim().split("\\s+");
+                                    name = words[0];
+                                    for (String word : words) if (word.toLowerCase(java.util.Locale.US).endsWith(".exe")) name = word;
+                                    name = name.substring(Math.max(name.lastIndexOf('/'), name.lastIndexOf('\\')) + 1);
+                                    if (name.length() > 24) name = name.substring(0, 24);
                                 } catch (Exception ignored) {}
-                                rows.add(new long[]{rss, anon, file, shmem});
+                                rows.add(new long[]{rss, anon, file, shmem, Long.parseLong(proc.getName())});
                                 names.add(name);
                             }
                             catch (Exception ignored) {}
                         }
                         StringBuilder top = new StringBuilder();
+                        int biggestPid = -1;
                         for (int n = 0; n < 3 && !rows.isEmpty(); n++) {
                             int best = 0;
                             for (int i = 1; i < rows.size(); i++) if (rows.get(i)[0] > rows.get(best)[0]) best = i;
                             long[] r = rows.remove(best);
+                            if (n == 0) biggestPid = (int)r[4];
                             top.append(n > 0 ? " | " : "").append(names.remove(best)).append(" ").append(r[0] / 1024)
                                 .append("MB (anon ").append(r[1] / 1024).append(" file ").append(r[2] / 1024).append(" shm ").append(r[3] / 1024).append(")");
                         }
 
-                        // Whole phone: swap (zram) in use, shared memory (graphics buffers), reclaimable cache
+                        // Whole phone: swap (zram) in use and its size, shared memory (graphics buffers), reclaimable cache
                         java.util.List<String> mem = FileUtils.readLines(new File("/proc/meminfo"));
-                        long swapUsed = memInfoMb(mem, "SwapTotal") - memInfoMb(mem, "SwapFree");
+                        long swapTotal = memInfoMb(mem, "SwapTotal");
+                        long swapUsed = swapTotal - memInfoMb(mem, "SwapFree");
 
                         // Graphics memory of the app process itself (what Android counts for it)
                         String graphics = "?";
@@ -476,10 +523,14 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
                         AnyPlayLog.write("RAM: phone free=" + (info.availMem / 1048576) + " MB" + (info.lowMemory ? " (LOW)" : "")
                             + ", game total=" + (totalKb / 1024) + " MB, draws=" + gameDrawCount.get());
-                        AnyPlayLog.write("RAM+: swap used=" + swapUsed + " MB, shmem=" + memInfoMb(mem, "Shmem") + " MB, cached=" + memInfoMb(mem, "Cached")
+                        AnyPlayLog.write("RAM+: swap used=" + swapUsed + " of " + swapTotal + " MB, shmem=" + memInfoMb(mem, "Shmem") + " MB, cached=" + memInfoMb(mem, "Cached")
                             + " MB, app graphics=" + graphics + ", battery=" + temp);
                         AnyPlayLog.write("RAM top: " + top);
                         AnyPlayLog.sync();
+                        if (tick % 3 == 2 && biggestPid > 0) {
+                            AnyPlayLog.write("RAM map (biggest process): " + smapsSummary(biggestPid));
+                            AnyPlayLog.sync();
+                        }
                     }
                     catch (Exception ignored) {}
                 }).start();
