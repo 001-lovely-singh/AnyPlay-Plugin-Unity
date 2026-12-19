@@ -328,8 +328,9 @@ public class LaunchActivity extends AppCompatActivity {
         if (useCncDdraw) dxConfig += (dxConfig.isEmpty() ? "" : ",") + "ddrawWrapper=cnc-ddraw";
         AnyPlayLog.write("graphics: ddraw=" + (useCncDdraw ? "cnc-ddraw" : "wine") + " d3d renderer=" + (useGdiRenderer ? "gdi" : "default"));
         // RAM limit: on a phone the GPU memory is the normal RAM. Without a limit the game is told it can use most of the
-        // RAM as video memory, loads far too many textures and Android kills the game. Wolf RPG games are 2D: no limit.
-        int capMb = isWolf ? 0 : getMemoryCapMb();
+        // RAM as video memory, loads far too many textures and Android kills the game. Also used for Wolf RPG games, because
+        // some of them draw with Direct3D (DXVK) too; the limit does nothing for games that do not use the GPU driver.
+        int capMb = getMemoryCapMb();
         if (capMb > 0) {
             dxConfig += (dxConfig.isEmpty() ? "" : ",") + "maxDeviceMemory=" + capMb;
             String vulkanDriver = container.getGraphicsDriver().split(",")[0];
