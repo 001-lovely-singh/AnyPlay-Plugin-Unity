@@ -286,7 +286,6 @@ public class LaunchActivity extends AppCompatActivity {
             long byFree = availMb * 60 / 100;
             if (byFree < cap) cap = (int)Math.max(512, byFree);
             cap = cap / 64 * 64;
-            AnyPlayLog.write("RAM total=" + totalMb + " MB, free=" + availMb + " MB");
             return cap;
         }
         catch (Exception e) {
