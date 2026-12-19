@@ -27,7 +27,6 @@ public final class AnyPlayLog {
 
     private static final long MAX_BYTES = 20L * 1024 * 1024;
     private static PrintWriter writer;
-    private static FileOutputStream stream;
     private static long written = 0;
     private static long startTime = 0;
 
@@ -80,8 +79,7 @@ public final class AnyPlayLog {
         try {
             File dir = dir();
             if (!dir.isDirectory() && !dir.mkdirs()) return;
-            stream = new FileOutputStream(new File(dir, "log.txt"), false);
-            writer = new PrintWriter(new OutputStreamWriter(stream, "UTF-8"), true);
+            writer = new PrintWriter(new OutputStreamWriter(new FileOutputStream(new File(dir, "log.txt"), false), "UTF-8"), true);
             written = 0;
             startTime = System.currentTimeMillis();
         } catch (IOException e) {
@@ -103,21 +101,10 @@ public final class AnyPlayLog {
         writer.println(String.format(java.util.Locale.US, "[%7.1fs] ", (System.currentTimeMillis() - startTime) / 1000.0) + line);
     }
 
-    /** Forces the log onto the storage, so the last lines are not lost when the phone switches off suddenly. */
-    public static synchronized void sync() {
-        try {
-            if (writer != null && stream != null) {
-                writer.flush();
-                stream.getFD().sync();
-            }
-        } catch (Exception ignored) {}
-    }
-
     private static void close() {
         if (writer != null) {
             writer.close();
             writer = null;
-            stream = null;
         }
     }
 }
